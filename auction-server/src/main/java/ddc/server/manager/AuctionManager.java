@@ -1,88 +1,181 @@
 package ddc.server.manager;
 
+import ddc.server.exception.AuctionClosedException;
+import ddc.server.exception.AuthenticationException;
+import ddc.server.exception.InvalidBidException;
 import ddc.server.model.Auction;
 import ddc.server.model.Bid;
+import ddc.server.model.user.User;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
+/**
+ * Lớp quản lý chung các phiên đấu giá và người dùng trong bộ nhớ.
+ */
 public class AuctionManager {
-    private static AuctionManager instance;
 
-    private final List<Auction> auctions;
+    private static volatile AuctionManager instance;
+
+    // Các collection này an toàn khi luồng nền đang duyệt dữ liệu.
+    private final Map<String, Auction> auctions;
+    private final List<User> users;
+
+    private Thread statusCheckerThread;
+    private volatile boolean isRunning;
 
     private AuctionManager() {
-        auctions = new ArrayList<>();
+        auctions = new ConcurrentHashMap<>();
+        users = new CopyOnWriteArrayList<>();
         startStatusChecker();
     }
 
-    public static synchronized AuctionManager getInstance() {
+    /**
+     * Trả về đối tượng AuctionManager duy nhất của chương trình.
+     */
+    public static AuctionManager getInstance() {
         if (instance == null) {
-            instance = new AuctionManager();
+            synchronized (AuctionManager.class) {
+                if (instance == null) {
+                    instance = new AuctionManager();
+                }
+            }
         }
         return instance;
     }
 
-    public synchronized void addAuction(Auction auction) {
-        if (auction == null) {
-            throw new IllegalArgumentException("Auction cannot be null");
+    /**
+     * Thêm một người dùng để có thể xác thực khi đăng nhập.
+     */
+    public void addUser(User user) {
+        if (user == null) {
+            throw new IllegalArgumentException("User cannot be null");
         }
-        auctions.add(auction);
+        users.add(user);
     }
 
-    public synchronized List<Auction> getAllAuctions() {
-        return new ArrayList<>(auctions);
-    }
+    /**
+     * Kiểm tra tên đăng nhập và mật khẩu trong danh sách users.
+     */
+    public User authenticateUser(String username, String password) throws AuthenticationException {
+        if (username == null || password == null) {
+            throw new AuthenticationException("Tên đăng nhập hoặc mật khẩu không chính xác.");
+        }
 
-    public synchronized Auction getAuctionById(String auctionId) {
-        for (Auction auction : auctions) {
-            if (auctionId != null && auctionId.equals(auction.getAuctionId())) {
-                return auction;
+        for (User user : users) {
+            if (username.equals(user.getUserName()) && password.equals(user.getPassword())) {
+                return user;
             }
         }
-        return null;
+
+        throw new AuthenticationException("Tên đăng nhập hoặc mật khẩu không chính xác.");
     }
 
-    public boolean placeBid(String auctionId, Bid newBid) {
-        if (newBid == null || newBid.getBidder() == null
-                || !newBid.getBidder().isActive()) {
-            return false;
+    /**
+     * Thêm hoặc cập nhật một phiên đấu giá theo auctionId.
+     */
+    public void addAuction(Auction auction) {
+        if (auction == null || auction.getAuctionId() == null) {
+            throw new IllegalArgumentException("Auction and auctionId cannot be null");
         }
+        auctions.put(auction.getAuctionId(), auction);
+    }
 
+    public Auction getAuctionById(String auctionId) {
+        if (auctionId == null) {
+            return null;
+        }
+        return auctions.get(auctionId);
+    }
+
+    public Auction getAuctionById(int auctionId) {
+        return getAuctionById(String.valueOf(auctionId));
+    }
+
+    /**
+     * Trả về bản sao để code bên ngoài không sửa trực tiếp collection bên trong.
+     */
+    public List<Auction> getAllAuctions() {
+        return new ArrayList<>(auctions.values());
+    }
+
+    /**
+     * Tìm phiên đấu giá, sau đó ủy quyền việc kiểm tra và cập nhật giá cho Auction.
+     */
+    public boolean processBid(int auctionId, Bid bid)
+            throws InvalidBidException, AuctionClosedException {
+        return processBid(String.valueOf(auctionId), bid);
+    }
+
+    /**
+     * Phiên bản dùng String để phù hợp với auctionId trong lớp Auction hiện tại.
+     */
+    public boolean processBid(String auctionId, Bid bid)
+            throws InvalidBidException, AuctionClosedException {
         Auction auction = getAuctionById(auctionId);
+
         if (auction == null) {
-            return false;
+            throw new AuctionClosedException("Không tìm thấy phiên đấu giá với ID: " + auctionId);
         }
 
-        // Auction kiểm tra giá và cập nhật bid bên trong ReentrantLock.
-        return auction.placeBid(newBid);
+        return auction.placeBid(bid);
     }
 
-    private void startStatusChecker() {
-        Thread statusChecker = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                while (!Thread.currentThread().isInterrupted()) {
-                    checkAuctionStatuses();
+    /**
+     * Giữ lại tên hàm cũ để các lớp gọi trước đây vẫn hoạt động.
+     */
+    public boolean placeBid(String auctionId, Bid bid)
+            throws InvalidBidException, AuctionClosedException {
+        return processBid(auctionId, bid);
+    }
 
-                    try {
-                        Thread.sleep(1000);
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    }
+    /**
+     * Khởi động một daemon thread để quét trạng thái mỗi giây.
+     */
+    public synchronized void startStatusChecker() {
+        if (isRunning) {
+            return;
+        }
+
+        isRunning = true;
+        statusCheckerThread = new Thread(() -> {
+            while (isRunning) {
+                checkAuctionStatuses();
+
+                try {
+                    Thread.sleep(1000);
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    isRunning = false;
                 }
             }
-        });
+        }, "Auction-Status-Checker");
 
-        // Thread nền không ngăn chương trình tắt khi ứng dụng đóng.
-        statusChecker.setDaemon(true);
-        statusChecker.start();
+        statusCheckerThread.setDaemon(true);
+        statusCheckerThread.start();
     }
 
-    private synchronized void checkAuctionStatuses() {
+    /**
+     * Dừng daemon thread khi ứng dụng không cần quản lý đấu giá nữa.
+     */
+    public synchronized void stopStatusChecker() {
+        isRunning = false;
+
+        if (statusCheckerThread != null) {
+            statusCheckerThread.interrupt();
+        }
+    }
+
+    /**
+     * Auction tự chuyển OPEN -> RUNNING và RUNNING -> FINISHED theo thời gian hiện tại.
+     */
+    public void checkAuctionStatuses() {
         long currentTime = System.currentTimeMillis();
 
-        for (Auction auction : auctions) {
+        for (Auction auction : auctions.values()) {
             auction.checkTimeAndUpdateStatus(currentTime);
         }
     }
