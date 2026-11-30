@@ -1,5 +1,6 @@
 package client.login;
 
+import client.service.AuthService;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.control.*;
@@ -36,6 +37,9 @@ public class LoginController {
     @FXML
     private Button loginButton;
 
+    //Đối tượng xử lý xác thực
+    private final AuthService authService = new AuthService();
+
     @FXML
     public void initialize() {
         loginLeft.prefWidthProperty().bind(loginRoot.widthProperty().multiply(0.48));
@@ -48,16 +52,19 @@ public class LoginController {
         String email = emailField.getText();
         String password = passwordField.getText();
 
-        if (email.isEmpty() || password.isEmpty()) {
+        String errorMessage = authService.validateLoginInput(email, password);
+
+        if (errorMessage != null) {
             Alert alert = new Alert(Alert.AlertType.WARNING);
             alert.setTitle("Thông báo");
             alert.setHeaderText(null);
-            alert.setContentText("Vui lòng nhập đầy đủ thông tin");
+            alert.setContentText(errorMessage);
             alert.showAndWait();
 
             return;
         }
 
+        //Lưu lựa chọn ghi nhớ đăng nhập
         System.out.println("Email: " + email);
         System.out.println("Password: " + password);
         System.out.println("Ghi nhớ đăng nhập: " + rememberCheckBox.isSelected());
@@ -73,7 +80,6 @@ public class LoginController {
             // Chuyển sang màn hình đấu giá
             stage.setScene(scene);
             stage.setTitle("Auction System");
-
             stage.setMaximized(true);
 
         } catch (IOException e) {
