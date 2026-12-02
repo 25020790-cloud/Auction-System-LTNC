@@ -1,24 +1,61 @@
 package ddc.server.manager;
 
+import ddc.server.dao.StorageManager;
 import ddc.server.exception.AuthenticationException;
 import ddc.server.model.Auction;
 import ddc.server.model.AuctionStatus;
+import ddc.server.model.Bid;
 import ddc.server.model.item.Electronics;
 import ddc.server.model.user.Bidder;
 import ddc.server.model.user.Seller;
 import ddc.server.model.user.User;
+import ddc.server.network.ClientHandler;
+import ddc.server.network.Request;
+import ddc.server.network.Response;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.file.Path;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 class AuctionManagerTest {
 
-    private final AuctionManager manager = AuctionManager.getInstance();
+    @TempDir
+    Path tempDir;
+
+    private AuctionManager manager;
+
+    @BeforeEach
+    void setUp() {
+        manager = new AuctionManager(new StorageManager(
+                tempDir.resolve("manager-users.dat").toString(),
+                tempDir.resolve("manager-auctions.dat").toString()));
+    }
+
+    @AfterEach
+    void tearDown() {
+        manager.stopStatusChecker();
+    }
 
     @Test
     void testAuthenticateUser_Success() throws AuthenticationException {
@@ -67,6 +104,131 @@ class AuctionManagerTest {
 
         awaitStatus(auctionThatStarts, AuctionStatus.RUNNING);
         awaitStatus(auctionThatFinishes, AuctionStatus.FINISHED);
+    }
+
+    @Test
+    void testManagerRestoresUsersAuctionsAndBidsFromStorage() throws Exception {
+        StorageManager storageManager = new StorageManager(
+                tempDir.resolve("users.dat").toString(),
+                tempDir.resolve("auctions.dat").toString());
+        String suffix = uniqueSuffix();
+        AuctionManager firstManager = new AuctionManager(storageManager);
+        try {
+            Bidder bidder = new Bidder("persistent-user-" + suffix, "persistent-bidder-" + suffix,
+                    "password", "persistent-" + suffix + "@example.com", 1_000.0);
+            firstManager.registerUser(bidder);
+
+            Auction auction = new Auction("persistent-auction-" + suffix,
+                    new Electronics("persistent-item-" + suffix, "Laptop", "Test item",
+                            100.0, "TestBrand", 12),
+                    new Seller("persistent-seller-" + suffix, "persistent-seller-" + suffix,
+                            "password", "seller-" + suffix + "@example.com"));
+            assertTrue(auction.setStatus(AuctionStatus.RUNNING));
+            firstManager.addAuction(auction);
+            firstManager.processBid(auction.getAuctionId(),
+                    new Bid("persistent-bid-" + suffix, bidder, 150.0, System.currentTimeMillis()));
+        } finally {
+            firstManager.stopStatusChecker();
+        }
+
+        AuctionManager restoredManager = new AuctionManager(storageManager);
+        try {
+            User restoredUser = restoredManager.authenticateUser("persistent-bidder-" + suffix, "password");
+            assertEquals("persistent-user-" + suffix, restoredUser.getUserId());
+
+            Auction restoredAuction = restoredManager.getAuctionById("persistent-auction-" + suffix);
+            assertEquals(150.0, restoredAuction.getCurrentPrice());
+            assertEquals(1, restoredAuction.getBidHistory().size());
+        } finally {
+            restoredManager.stopStatusChecker();
+        }
+    }
+
+    @Test
+    void testClientHandlerProcessesRequestsOnOneConnection() throws Exception {
+        String suffix = uniqueSuffix();
+        Bidder bidder = new Bidder("network-user-" + suffix, "network-bidder-" + suffix,
+                "password", "network-" + suffix + "@example.com", 1_000.0);
+        manager.addUser(bidder);
+
+        Auction runningAuction = new Auction("network-running-" + suffix,
+                new Electronics("network-item-" + suffix, "Laptop", "Test item",
+                        100.0, "TestBrand", 12),
+                new Seller("network-seller-" + suffix, "network-seller-" + suffix,
+                        "password", "seller-" + suffix + "@example.com"));
+        assertTrue(runningAuction.setStatus(AuctionStatus.RUNNING));
+        manager.addAuction(runningAuction);
+
+        Auction closedAuction = new Auction("network-closed-" + suffix,
+                new Electronics("closed-item-" + suffix, "Phone", "Test item",
+                        50.0, "TestBrand", 12),
+                new Seller("closed-seller-" + suffix, "closed-seller-" + suffix,
+                        "password", "closed-" + suffix + "@example.com"));
+        assertTrue(closedAuction.setStatus(AuctionStatus.RUNNING));
+        assertTrue(closedAuction.setStatus(AuctionStatus.FINISHED));
+        manager.addAuction(closedAuction);
+
+        ExecutorService handlerExecutor = Executors.newSingleThreadExecutor();
+        try (ServerSocket serverSocket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            Future<?> handlerTask = handlerExecutor.submit(() -> {
+                try (Socket acceptedSocket = serverSocket.accept()) {
+                    new ClientHandler(acceptedSocket, manager).run();
+                } catch (Exception exception) {
+                    throw new RuntimeException(exception);
+                }
+            });
+
+            try (Socket clientSocket = new Socket(InetAddress.getLoopbackAddress(),
+                    serverSocket.getLocalPort());
+                 ObjectOutputStream output = new ObjectOutputStream(clientSocket.getOutputStream())) {
+                clientSocket.setSoTimeout(3_000);
+                output.flush();
+                try (ObjectInputStream input = new ObjectInputStream(clientSocket.getInputStream())) {
+                    Response anonymousBid = sendRequest(output, input,
+                            new Request(Request.Action.PLACE_BID,
+                                    new Request.BidSubmission(runningAuction.getAuctionId(), 150.0)));
+                    assertFalse(anonymousBid.isSuccess());
+
+                    Response failedLogin = sendRequest(output, input,
+                            new Request(Request.Action.LOGIN,
+                                    new Request.Credentials(bidder.getUserName(), "wrong-password")));
+                    assertFalse(failedLogin.isSuccess());
+
+                    Response successfulLogin = sendRequest(output, input,
+                            new Request(Request.Action.LOGIN,
+                                    new Request.Credentials(bidder.getUserName(), "password")));
+                    assertTrue(successfulLogin.isSuccess());
+                    assertInstanceOf(Bidder.class, successfulLogin.getData());
+
+                    Response auctionsResponse = sendRequest(output, input,
+                            new Request(Request.Action.GET_ALL_AUCTIONS, null));
+                    assertTrue(auctionsResponse.isSuccess());
+                    assertInstanceOf(List.class, auctionsResponse.getData());
+
+                    Response successfulBid = sendRequest(output, input,
+                            new Request(Request.Action.PLACE_BID,
+                                    new Request.BidSubmission(runningAuction.getAuctionId(), 150.0)));
+                    assertTrue(successfulBid.isSuccess());
+                    assertEquals(150.0, manager.getAuctionById(runningAuction.getAuctionId()).getCurrentPrice());
+
+                    Response closedBid = sendRequest(output, input,
+                            new Request(Request.Action.PLACE_BID,
+                                    new Request.BidSubmission(closedAuction.getAuctionId(), 75.0)));
+                    assertFalse(closedBid.isSuccess());
+                }
+            }
+
+            handlerTask.get(3, TimeUnit.SECONDS);
+        } finally {
+            handlerExecutor.shutdownNow();
+        }
+    }
+
+    private Response sendRequest(ObjectOutputStream output, ObjectInputStream input, Request request)
+            throws Exception {
+        output.writeObject(request);
+        output.flush();
+        return (Response) input.readObject();
     }
 
     private void awaitStatus(Auction auction, AuctionStatus expectedStatus) throws InterruptedException {
