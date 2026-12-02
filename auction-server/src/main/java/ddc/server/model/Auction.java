@@ -9,8 +9,13 @@ import ddc.server.observer.AuctionSubject;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.Serializable;
 
-public class Auction extends AuctionSubject {
+public class Auction extends AuctionSubject  implements Serializable {
+    private static final long serialVersionUID = 1L;
+
     private String auctionId;
     private Item item;
     private Seller seller;
@@ -21,7 +26,7 @@ public class Auction extends AuctionSubject {
     private final long startTime;
     private final long endTime;
 
-    private final ReentrantLock lock = new ReentrantLock();
+    private transient ReentrantLock lock = new ReentrantLock();
 
     public Auction(String auctionId, Item item, Seller seller) {
         this(auctionId, item, seller, System.currentTimeMillis(), Long.MAX_VALUE);
@@ -36,6 +41,12 @@ public class Auction extends AuctionSubject {
         this.bidHistory = new ArrayList<>();
         this.startTime = startTime;
         this.endTime = endTime;
+    }
+
+    private void readObject(ObjectInputStream in) throws IOException, ClassNotFoundException {
+        in.defaultReadObject();
+        this.lock = new ReentrantLock();
+        this.observers = new ArrayList<>();
     }
 
     public boolean placeBid(Bid newBid) throws InvalidBidException, AuctionClosedException{
