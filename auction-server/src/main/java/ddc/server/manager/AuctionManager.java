@@ -1,20 +1,24 @@
 package ddc.server.manager;
 
+import ddc.server.dao.StorageManager;
 import ddc.server.exception.AuctionClosedException;
 import ddc.server.exception.AuthenticationException;
 import ddc.server.exception.InvalidBidException;
 import ddc.server.model.Auction;
+import ddc.server.model.AuctionStatus;
 import ddc.server.model.Bid;
 import ddc.server.model.user.User;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * Lớp quản lý chung các phiên đấu giá và người dùng trong bộ nhớ.
+ * Lớp quản lý người dùng và phiên đấu giá, đồng thời lưu trạng thái xuống file.
  */
 public class AuctionManager {
 
@@ -23,13 +27,21 @@ public class AuctionManager {
     // Các collection này an toàn khi luồng nền đang duyệt dữ liệu.
     private final Map<String, Auction> auctions;
     private final List<User> users;
+    private final StorageManager storageManager;
+    private final Object persistenceLock = new Object();
 
     private Thread statusCheckerThread;
     private volatile boolean isRunning;
 
     private AuctionManager() {
+        this(new StorageManager());
+    }
+
+    AuctionManager(StorageManager storageManager) {
+        this.storageManager = Objects.requireNonNull(storageManager, "storageManager cannot be null");
         auctions = new ConcurrentHashMap<>();
         users = new CopyOnWriteArrayList<>();
+        loadPersistedData();
         startStatusChecker();
     }
 
@@ -55,6 +67,23 @@ public class AuctionManager {
             throw new IllegalArgumentException("User cannot be null");
         }
         users.add(user);
+        persistState();
+    }
+
+    /** Registers a user and rejects duplicate IDs or usernames. */
+    public synchronized void registerUser(User user) {
+        if (user == null || isBlank(user.getUserId()) || isBlank(user.getUserName())) {
+            throw new IllegalArgumentException("User, userId, and username are required");
+        }
+
+        boolean alreadyRegistered = users.stream().anyMatch(existing ->
+                user.getUserId().equals(existing.getUserId())
+                        || user.getUserName().equals(existing.getUserName()));
+        if (alreadyRegistered) {
+            throw new IllegalArgumentException("User ID or username is already registered");
+        }
+
+        addUser(user);
     }
 
     /**
@@ -82,6 +111,7 @@ public class AuctionManager {
             throw new IllegalArgumentException("Auction and auctionId cannot be null");
         }
         auctions.put(auction.getAuctionId(), auction);
+        persistState();
     }
 
     public Auction getAuctionById(String auctionId) {
@@ -100,6 +130,10 @@ public class AuctionManager {
      */
     public List<Auction> getAllAuctions() {
         return new ArrayList<>(auctions.values());
+    }
+
+    public List<User> getAllUsers() {
+        return new ArrayList<>(users);
     }
 
     /**
@@ -121,7 +155,11 @@ public class AuctionManager {
             throw new AuctionClosedException("Không tìm thấy phiên đấu giá với ID: " + auctionId);
         }
 
-        return auction.placeBid(bid);
+        boolean accepted = auction.placeBid(bid);
+        if (accepted) {
+            persistState();
+        }
+        return accepted;
     }
 
     /**
@@ -174,9 +212,45 @@ public class AuctionManager {
      */
     public void checkAuctionStatuses() {
         long currentTime = System.currentTimeMillis();
+        boolean statusChanged = false;
 
         for (Auction auction : auctions.values()) {
+            AuctionStatus previousStatus = auction.getStatus();
             auction.checkTimeAndUpdateStatus(currentTime);
+            if (previousStatus != auction.getStatus()) {
+                statusChanged = true;
+            }
         }
+
+        if (statusChanged) {
+            persistState();
+        }
+    }
+
+    private void loadPersistedData() {
+        try {
+            for (User user : storageManager.loadUsers()) {
+                users.add(user);
+            }
+            for (Auction auction : storageManager.loadAuctions()) {
+                auctions.put(auction.getAuctionId(), auction);
+            }
+        } catch (IOException | ClassNotFoundException exception) {
+            throw new IllegalStateException("Could not load auction data from storage", exception);
+        }
+    }
+
+    private void persistState() {
+        synchronized (persistenceLock) {
+            try {
+                storageManager.saveAll(new ArrayList<>(users), new ArrayList<>(auctions.values()));
+            } catch (IOException exception) {
+                throw new IllegalStateException("Could not save auction data to storage", exception);
+            }
+        }
+    }
+
+    private boolean isBlank(String value) {
+        return value == null || value.trim().isEmpty();
     }
 }

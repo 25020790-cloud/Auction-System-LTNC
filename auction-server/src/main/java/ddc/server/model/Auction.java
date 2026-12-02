@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
 import java.io.IOException;
 import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import java.io.Serializable;
 
 public class Auction extends AuctionSubject  implements Serializable {
@@ -47,6 +48,15 @@ public class Auction extends AuctionSubject  implements Serializable {
         in.defaultReadObject();
         this.lock = new ReentrantLock();
         this.observers = new ArrayList<>();
+    }
+
+    private void writeObject(ObjectOutputStream out) throws IOException {
+        lock.lock();
+        try {
+            out.defaultWriteObject();
+        } finally {
+            lock.unlock();
+        }
     }
 
     public boolean placeBid(Bid newBid) throws InvalidBidException, AuctionClosedException{

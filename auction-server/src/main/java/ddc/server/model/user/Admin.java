@@ -1,6 +1,8 @@
 package ddc.server.model.user;
 
 public class Admin extends User {
+    private static final long serialVersionUID = 1L;
+
     // thuoc tinh dac thu cua quan tri vien 
     private String permission;
 
