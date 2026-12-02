@@ -3,11 +3,13 @@ package ddc.server.observer;
 import ddc.server.model.Auction;
 import ddc.server.model.Bid;
 
+import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
 
-public class AuctionSubject {
-    private final List<AuctionObserver> observers = new ArrayList<>();
+public class AuctionSubject implements Serializable {
+    private static final long serialVersionUID = 1L;
+    protected transient List<AuctionObserver> observers = new ArrayList<>();
 
     public void attach(AuctionObserver observer) {
         if (observer != null && !observers.contains(observer)) {
