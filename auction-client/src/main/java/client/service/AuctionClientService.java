@@ -1,14 +1,85 @@
 package client.service;
 
+import client.network.SocketClient;
+import ddc.server.network.Request;
+import ddc.server.network.Response;
+import ddc.server.model.Auction;
+import ddc.server.model.user.User;
+
+import java.io.IOException;
+import java.util.List;
+
 public class AuctionClientService {
 
-    // Lấy danh sách phiên đấu giá từ server
-    public void loadAuctions() {
-        // TODO: Gửi yêu cầu lấy danh sách phiên đấu giá
+    private final SocketClient socketClientService;
+
+    public AuctionClientService() {
+        socketClientService = new SocketClient();
     }
 
-    // Gửi yêu cầu đặt giá
-    public void placeBid(String auctionId, double amount) {
-        // TODO: Gửi yêu cầu đặt giá lên server
+    // Kết nối đến Server
+    public void connect() throws IOException {
+        socketClientService.connect();
+    }
+
+    // Kiểm tra kết nối
+    public boolean isConnected() {
+        return socketClientService.isConnected();
+    }
+
+    // Đăng nhập
+    public Response login(String username, String password)
+            throws IOException, ClassNotFoundException {
+
+        Request request = new Request(Request.Action.LOGIN, new Request.Credentials(username, password));
+
+        return socketClientService.sendRequest(request);
+    }
+
+    // Đăng ký
+    public Response register(User user)
+            throws IOException, ClassNotFoundException {
+
+        Request request = new Request(Request.Action.REGISTER, user);
+
+        return socketClientService.sendRequest(request);
+    }
+
+    // Lấy danh sách phiên đấu giá
+    @SuppressWarnings("unchecked")
+    public List<Auction> getAllAuctions()
+            throws IOException, ClassNotFoundException {
+
+        Request request = new Request(Request.Action.GET_ALL_AUCTIONS, null);
+        Response response = socketClientService.sendRequest(request);
+
+        if (!response.isSuccess()) {
+            throw new IOException(response.getMessage());
+        }
+
+        return (List<Auction>) response.getData();
+    }
+
+    // Tạo phiên đấu giá
+    public Response createAuction(Auction auction)
+            throws IOException, ClassNotFoundException {
+
+        Request request = new Request(Request.Action.CREATE_AUCTION, auction);
+
+        return socketClientService.sendRequest(request);
+    }
+
+    // Đặt giá đấu
+    public Response placeBid(String auctionId, double amount)
+            throws IOException, ClassNotFoundException {
+
+        Request request = new Request(Request.Action.PLACE_BID, new Request.BidSubmission(auctionId, amount));
+
+        return socketClientService.sendRequest(request);
+    }
+
+    // Đóng kết nối
+    public void disconnect() {
+        socketClientService.close();
     }
 }

@@ -1,4 +1,3 @@
-
 package client.network;
 
 import ddc.server.network.Request;
@@ -10,7 +9,7 @@ import java.io.ObjectOutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 
-public class SocketClientService {
+public class SocketClient {
 
     private static final String DEFAULT_HOST = "localhost";
     private static final int DEFAULT_PORT = 8888;
@@ -23,18 +22,16 @@ public class SocketClientService {
     private ObjectOutputStream output;
     private ObjectInputStream input;
 
-    public SocketClientService() {
+    public SocketClient() {
         this(DEFAULT_HOST, DEFAULT_PORT);
     }
 
-    public SocketClientService(String host, int port) {
+    public SocketClient(String host, int port) {
         this.host = host;
         this.port = port;
     }
 
-    /**
-     * Kết nối đến Auction Server.
-     */
+    //Kết nối đến Auction Server//
     public synchronized void connect() throws IOException {
 
         if (isConnected()) {
@@ -77,9 +74,7 @@ public class SocketClientService {
         }
     }
 
-    /**
-     * Gửi Request và nhận Response tương ứng.
-     */
+    //Gửi Request và nhận Response tương ứng.//
     public synchronized Response sendRequest(Request request)
             throws IOException, ClassNotFoundException {
 
@@ -111,9 +106,7 @@ public class SocketClientService {
         }
     }
 
-    /**
-     * Kiểm tra trạng thái kết nối.
-     */
+    //Kiểm tra trạng thái kết nối//
     public synchronized boolean isConnected() {
         return socket != null
                 && socket.isConnected()
@@ -122,9 +115,7 @@ public class SocketClientService {
                 && !socket.isOutputShutdown();
     }
 
-    /**
-     * Đóng kết nối và giải phóng tài nguyên.
-     */
+    //Đóng kết nối và giải phóng tài nguyên//
     public synchronized void close() {
 
         try {
