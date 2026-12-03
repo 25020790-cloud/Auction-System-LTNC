@@ -33,6 +33,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -104,6 +105,59 @@ class AuctionManagerTest {
 
         awaitStatus(auctionThatStarts, AuctionStatus.RUNNING);
         awaitStatus(auctionThatFinishes, AuctionStatus.FINISHED);
+    }
+
+    @Test
+    void testUpdateAndDeleteAreAllowedOnlyForOpenAuctionsWithoutBids() {
+        String suffix = uniqueSuffix();
+        Auction editableAuction = new Auction(
+                "editable-" + suffix,
+                new Electronics("editable-item-" + suffix, "Old laptop", "Test item",
+                        100.0, "TestBrand", 12),
+                new Seller("editable-seller-" + suffix, "editable-seller-" + suffix,
+                        "password", "seller@example.com"),
+                System.currentTimeMillis() + 60_000,
+                Long.MAX_VALUE);
+        manager.addAuction(editableAuction);
+
+        Auction replacementAuction = new Auction(
+                editableAuction.getAuctionId(),
+                new Electronics("replacement-item-" + suffix, "New laptop", "Updated item",
+                        200.0, "NewBrand", 24),
+                editableAuction.getSeller(),
+                editableAuction.getStartTime(),
+                editableAuction.getEndTime());
+        assertTrue(manager.updateAuction(replacementAuction));
+        assertEquals("New laptop", manager.getAuctionById(editableAuction.getAuctionId())
+                .getItem().getName());
+        assertTrue(manager.deleteAuction(editableAuction.getAuctionId()));
+        assertNull(manager.getAuctionById(editableAuction.getAuctionId()));
+
+        Auction runningAuction = new Auction(
+                "running-edit-" + suffix,
+                new Electronics("running-item-" + suffix, "Running laptop", "Test item",
+                        100.0, "TestBrand", 12),
+                new Seller("running-seller-" + suffix, "running-seller-" + suffix,
+                        "password", "seller@example.com"));
+        assertTrue(runningAuction.setStatus(AuctionStatus.RUNNING));
+        manager.addAuction(runningAuction);
+        assertThrows(IllegalStateException.class, () -> manager.updateAuction(runningAuction));
+        assertThrows(IllegalStateException.class, () -> manager.deleteAuction(runningAuction.getAuctionId()));
+
+        Auction auctionWithBid = new Auction(
+                "bid-edit-" + suffix,
+                new Electronics("bid-item-" + suffix, "Bid laptop", "Test item",
+                        100.0, "TestBrand", 12),
+                new Seller("bid-seller-" + suffix, "bid-seller-" + suffix,
+                        "password", "seller@example.com"));
+        auctionWithBid.setBidHistory(List.of(new Bid(
+                "existing-bid-" + suffix,
+                new Bidder("bidder-" + suffix, "bidder-" + suffix, "password",
+                        "bidder@example.com", 1_000.0),
+                150.0,
+                System.currentTimeMillis())));
+        manager.addAuction(auctionWithBid);
+        assertThrows(IllegalStateException.class, () -> manager.deleteAuction(auctionWithBid.getAuctionId()));
     }
 
     @Test

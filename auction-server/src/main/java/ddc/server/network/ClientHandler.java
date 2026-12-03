@@ -27,6 +27,7 @@ public class ClientHandler implements Runnable, AuctionObserver {
     private final AuctionServer server;
     private volatile ObjectOutputStream output;
     private User authenticatedUser;
+    private final ThreadLocal<Boolean> processingRequest = ThreadLocal.withInitial(() -> false);
 
     public ClientHandler(Socket clientSocket) {
         this(clientSocket, AuctionManager.getInstance());
@@ -61,7 +62,12 @@ public class ClientHandler implements Runnable, AuctionObserver {
 
                     Response response;
                     if (incoming instanceof Request) {
-                        response = handleRequest((Request) incoming);
+                        processingRequest.set(true);
+                        try {
+                            response = handleRequest((Request) incoming);
+                        } finally {
+                            processingRequest.remove();
+                        }
                     } else {
                         response = failure("Invalid request: expected a Request object");
                     }
@@ -95,7 +101,12 @@ public class ClientHandler implements Runnable, AuctionObserver {
     public void update(Auction auction, Bid newBid) {
         if (output == null || auction == null) return;
         if (newBid != null) {
-            sendResponse(new Response(true, "Bid updated", auction, Response.Type.PUSH_BID_UPDATE));
+            // The bidder receives the normal request response with the new price.
+            // Other connected clients receive this asynchronous update.
+            if (!processingRequest.get()) {
+                sendResponse(new Response(true, "Bid updated", auction,
+                        Response.Type.PUSH_BID_UPDATE));
+            }
         } else if (auction.getStatus() == AuctionStatus.FINISHED
                 || auction.getStatus() == AuctionStatus.CANCELED) {
             sendResponse(new Response(true, "Auction closed", auction, Response.Type.PUSH_AUCTION_CLOSED));

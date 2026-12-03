@@ -189,6 +189,47 @@ class ClientHandlerTest {
         });
     }
 
+    @Test
+    void testAuctionCloseIsPushedToConnectedClient() throws Exception {
+        long now = System.currentTimeMillis();
+        Auction auction = new Auction(
+                "closing-auction",
+                new Electronics("closing-item", "Closing laptop", "Test item",
+                        100.0, "TestBrand", 12),
+                new Seller("closing-seller", "closing-seller", "password", "seller@test.com"),
+                now + 100,
+                now + 300);
+        manager.addAuction(auction);
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try (ServerSocket serverSocket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            Future<?> handlerTask = executor.submit(() -> {
+                try (Socket accepted = serverSocket.accept()) {
+                    new ClientHandler(accepted, manager).run();
+                } catch (Exception exception) {
+                    throw new RuntimeException(exception);
+                }
+            });
+
+            try (Socket clientSocket = new Socket(
+                    InetAddress.getLoopbackAddress(), serverSocket.getLocalPort());
+                 ObjectOutputStream output = new ObjectOutputStream(clientSocket.getOutputStream())) {
+                clientSocket.setSoTimeout(4_000);
+                output.flush();
+                try (ObjectInputStream input = new ObjectInputStream(clientSocket.getInputStream())) {
+                    Response push = (Response) input.readObject();
+                    assertTrue(push.isSuccess());
+                    assertEquals(Response.Type.PUSH_AUCTION_CLOSED, push.getType());
+                    assertInstanceOf(Auction.class, push.getData());
+                }
+            }
+
+            handlerTask.get(3, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
     private void runWithHandler(ClientSession session) throws Exception {
         ExecutorService executor = Executors.newSingleThreadExecutor();
         try (ServerSocket serverSocket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
