@@ -8,6 +8,7 @@ import ddc.server.model.Auction;
 import ddc.server.model.AuctionStatus;
 import ddc.server.model.Bid;
 import ddc.server.model.user.User;
+import ddc.server.observer.AuctionObserver;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -111,7 +112,21 @@ public class AuctionManager {
             throw new IllegalArgumentException("Auction and auctionId cannot be null");
         }
         auctions.put(auction.getAuctionId(), auction);
+        for (AuctionObserver observer : observers) auction.attach(observer);
         persistState();
+    }
+
+    private final List<AuctionObserver> observers = new CopyOnWriteArrayList<>();
+
+    public void attachObserver(AuctionObserver observer) {
+        if (observer == null) return;
+        observers.add(observer);
+        for (Auction auction : auctions.values()) auction.attach(observer);
+    }
+
+    public void detachObserver(AuctionObserver observer) {
+        observers.remove(observer);
+        for (Auction auction : auctions.values()) auction.detach(observer);
     }
 
     public Auction getAuctionById(String auctionId) {
