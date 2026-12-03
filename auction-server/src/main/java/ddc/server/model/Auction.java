@@ -47,7 +47,7 @@ public class Auction extends AuctionSubject  implements Serializable {
     private void readObject(ObjectInputStream in) throws IOException, ClassNotFoundException {
         in.defaultReadObject();
         this.lock = new ReentrantLock();
-        this.observers = new ArrayList<>();
+        this.observers = new java.util.concurrent.CopyOnWriteArrayList<>();
     }
 
     private void writeObject(ObjectOutputStream out) throws IOException {

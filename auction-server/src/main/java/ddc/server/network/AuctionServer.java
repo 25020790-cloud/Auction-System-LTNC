@@ -6,6 +6,8 @@ import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.Objects;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -14,6 +16,7 @@ public class AuctionServer {
 
     private final ExecutorService clientExecutor = Executors.newCachedThreadPool();
     private final AuctionManager auctionManager;
+    private final List<ClientHandler> activeClients = new CopyOnWriteArrayList<>();
     private volatile boolean running;
 
     public AuctionServer() {
@@ -30,13 +33,22 @@ public class AuctionServer {
             System.out.println("Auction server is listening on port " + PORT);
             while (running) {
                 Socket clientSocket = serverSocket.accept();
-                clientExecutor.execute(new ClientHandler(clientSocket, auctionManager));
+                ClientHandler handler = new ClientHandler(clientSocket, auctionManager, this);
+                activeClients.add(handler);
+                clientExecutor.execute(handler);
             }
         } finally {
             running = false;
             clientExecutor.shutdown();
         }
     }
+
+    public void broadcast(Response pushEvent) {
+        if (pushEvent == null || pushEvent.getType() == Response.Type.REPLY) return;
+        for (ClientHandler client : activeClients) client.sendResponse(pushEvent);
+    }
+
+    void removeClient(ClientHandler client) { activeClients.remove(client); }
 
     public static void main(String[] args) throws IOException {
         new AuctionServer().start();

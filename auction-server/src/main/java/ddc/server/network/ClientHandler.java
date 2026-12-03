@@ -9,6 +9,8 @@ import ddc.server.model.Bid;
 import ddc.server.model.user.Bidder;
 import ddc.server.model.user.Seller;
 import ddc.server.model.user.User;
+import ddc.server.model.AuctionStatus;
+import ddc.server.observer.AuctionObserver;
 
 import java.io.EOFException;
 import java.io.IOException;
@@ -19,9 +21,11 @@ import java.util.Objects;
 import java.util.UUID;
 
 /** Handles serialized requests for one connected client. */
-public class ClientHandler implements Runnable {
+public class ClientHandler implements Runnable, AuctionObserver {
     private final Socket clientSocket;
     private final AuctionManager auctionManager;
+    private final AuctionServer server;
+    private volatile ObjectOutputStream output;
     private User authenticatedUser;
 
     public ClientHandler(Socket clientSocket) {
@@ -29,16 +33,23 @@ public class ClientHandler implements Runnable {
     }
 
     public ClientHandler(Socket clientSocket, AuctionManager auctionManager) {
+        this(clientSocket, auctionManager, null);
+    }
+
+    ClientHandler(Socket clientSocket, AuctionManager auctionManager, AuctionServer server) {
         this.clientSocket = Objects.requireNonNull(clientSocket, "clientSocket cannot be null");
         this.auctionManager = Objects.requireNonNull(auctionManager, "auctionManager cannot be null");
+        this.server = server;
     }
 
     @Override
     public void run() {
         try (Socket socket = clientSocket;
-             ObjectOutputStream output = new ObjectOutputStream(socket.getOutputStream())) {
+             ObjectOutputStream stream = new ObjectOutputStream(socket.getOutputStream())) {
+            this.output = stream;
+            auctionManager.attachObserver(this);
             // Write the stream header before waiting for the client's ObjectInputStream.
-            output.flush();
+            stream.flush();
             try (ObjectInputStream input = new ObjectInputStream(socket.getInputStream())) {
                 while (!socket.isClosed()) {
                     Object incoming;
@@ -56,13 +67,38 @@ public class ClientHandler implements Runnable {
                     }
 
                     // Clear the object cache so repeated responses contain fresh state.
-                    output.reset();
-                    output.writeObject(response);
-                    output.flush();
+                    sendResponse(response);
                 }
             }
         } catch (IOException | ClassNotFoundException exception) {
             System.err.println("Client connection failed: " + exception.getMessage());
+        } finally {
+            auctionManager.detachObserver(this);
+            output = null;
+            if (server != null) server.removeClient(this);
+        }
+    }
+
+    public synchronized void sendResponse(Response response) {
+        ObjectOutputStream stream = output;
+        if (stream == null || response == null) return;
+        try {
+            stream.reset();
+            stream.writeObject(response);
+            stream.flush();
+        } catch (IOException exception) {
+            try { clientSocket.close(); } catch (IOException ignored) { }
+        }
+    }
+
+    @Override
+    public void update(Auction auction, Bid newBid) {
+        if (output == null || auction == null) return;
+        if (newBid != null) {
+            sendResponse(new Response(true, "Bid updated", auction, Response.Type.PUSH_BID_UPDATE));
+        } else if (auction.getStatus() == AuctionStatus.FINISHED
+                || auction.getStatus() == AuctionStatus.CANCELED) {
+            sendResponse(new Response(true, "Auction closed", auction, Response.Type.PUSH_AUCTION_CLOSED));
         }
     }
 
