@@ -1,4 +1,4 @@
-package java.client.service;
+package client.service;
 
 public class AuctionClientService {
 

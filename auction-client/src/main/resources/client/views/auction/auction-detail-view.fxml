@@ -1,0 +1,393 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import java.lang.*?>
+<?import java.util.*?>
+<?import javafx.scene.*?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.image.ImageView?>
+<BorderPane xmlns="http://javafx.com/javafx"
+            xmlns:fx="http://javafx.com/fxml"
+            fx:controller="client.auction.AuctionDetailController"
+            stylesheets="@../../style/auction-detail-style.css">
+
+    <!--Thanh trên-->
+    <top>
+        <HBox alignment="CENTER_LEFT"
+              spacing="15"
+              styleClass="top-bar">
+
+            <padding>
+                <Insets top="15" right="25" bottom="15" left="25"/>
+            </padding>
+
+            <Button text="<- Quay lại"
+                    onAction="#handleBack"
+                    styleClass="back-button"/>
+
+            <Region HBox.hgrow="ALWAYS"/>
+
+            <Label text="PHIÊN ĐẤU GIÁ"
+                   styleClass="title"/>
+        </HBox>
+    </top>
+
+    <!--Thông tin đầy đủ-->
+    <center>
+        <ScrollPane fitToWidth="true"
+                    hbarPolicy="NEVER"
+                    styleClass="main-scroll-pane">
+
+            <content>
+                <HBox spacing="30"
+                      alignment="TOP_LEFT"
+                      styleClass="main-content">
+
+                    <padding>
+                        <Insets top="25" right="35" bottom="25" left="35"/>
+                    </padding>
+
+                    <!--Cột trái: Thông tin sản phẩm-->
+                    <VBox spacing="18"
+                          HBox.hgrow="NEVER"
+                          styleClass="product-column">
+
+                        <StackPane prefHeight="350"
+                                   minHeight="250"
+                                   styleClass="product-image-container">
+
+                            <ImageView fx:id="productImage"
+                                       fitWidth="430"
+                                       fitHeight="320"
+                                       preserveRatio="true"
+                                       smooth="true"/>
+
+                        </StackPane>
+
+                        <!--Chi tiết sản phẩm-->
+                        <VBox spacing="12"
+                              styleClass="proudct-description">
+
+                            <Label text="THÔNG TIN SẢN PHẨM"
+                                   styleClass="section-title"/>
+
+                            <Label fx:id="productNameLabel"
+                                   text="Tên sản phẩm"
+                                   styleClass="secondary-text"/>
+
+                            <Separator/>
+
+                            <Label text="Mô tả sản phẩm"
+                                   styleClass="subsection-title"/>
+
+                            <TextArea fx:id="descriptionArea"
+                                      text="Mô tả chi tiết sản phẩm..."
+                                      editable="false"
+                                      wrapText="true"
+                                      prefRowCount="5"
+                                      styleClass="description-area"/>
+
+                            <HBox spacing="8"
+                                  alignment="CENTER_LEFT">
+
+                            <Label text="Người bán:"
+                                   styleClass="secondary-text"/>
+
+                            <Label fx:id="sellerLabel"
+                                   text="Tên người bán"
+                                   styleClass="seller-name"/>
+
+                        </VBox>
+                    </VBox>
+
+                    <!--Cột phải: Thông tin đấu giá-->
+                    <VBox spacing="20"
+                          HBox.hgrow="ALWAYS"
+                          styleClass="auction-column">
+
+                        <!--Thông tin chung của phiên-->
+                        <VBox spacing="10"
+                              styleClass="auction-header">
+
+                            <Label text="CHI TIẾT PHIÊN ĐẤU GIÁ"
+                                   styleClass="section-title"/>
+
+                            <Label fx:id="auctionTitleLabel"
+                                   text="Tên phiên đấu giá"
+                                   wrapText="true"
+                                   styleClass="auction-title"/>
+
+                            <HBox spacing="12"
+                                  alignment="CENTER_LEFT">
+
+                                <Label fx:id="statusLabel"
+                                       text="Trạng thái phiên"
+                                       styleClass="status-label"/>
+
+                                <Label fx:id="auctionIdLabel"
+                                       text="Mã phiên: AUC001"
+                                       styleClass="secondary-text"/>
+                            </HBox>
+                        </VBox>
+
+
+                        <!--1.Phiên sắp dễn ra-->
+                        <VBox fx:id="upcomingSection"
+                              spacing="18"
+                              visible="false"
+                              managed="false"
+                              styleClass="status-section">
+
+                            <Label text="THÔNG TIN ĐẤU GIÁ"
+                                   styleClass="section-title"/>
+
+                            <!-- Giá khởi điểm -->
+                            <VBox spacing="6">
+
+                                <Label text="Giá khởi điểm"
+                                       styleClass="secondary-text"/>
+
+                                <Label fx:id="upcomingStartingPriceLabel"
+                                       styleClass="price-value"/>
+
+                            </VBox>
+
+                            <Separator/>
+
+                            <!-- Đếm ngược đến lúc bắt đầu -->
+                            <VBox spacing="10"
+                                  styleClass="countdown-container">
+
+                                <Label text="PHIÊN ĐẤU GIÁ BẮT ĐẦU SAU"
+                                       styleClass="countdown-title"/>
+
+                                <Label fx:id="startCountdownLabel"
+                                       styleClass="countdown-label"/>
+
+                            </VBox>
+
+                            <!-- Thông báo -->
+                            <Label text="Phiên đấu giá chưa bắt đầu. Bạn chưa thể đặt giá."
+                                   wrapText="true"
+                                   styleClass="auction-notice"/>
+                        </VBox>
+
+                        <!--2.Phiên đang diễn ra-->
+                        <VBox fx:id="activeSection"
+                              spacing="18"
+                              visible="false"
+                              managed="false"
+                              styleClass="status-section">
+
+                            <Label text="THÔNG TIN ĐẤU GIÁ"
+                                   styleClass="section-title"/>
+
+                            <!-- Giá khởi điểm và giá hiện tại -->
+                            <GridPane hgap="20"
+                                      vgap="12"
+                                      styleClass="price-grid">
+
+                                <columnConstraints>
+                                    <ColumnConstraints percentWidth="50"/>
+                                    <ColumnConstraints percentWidth="50"/>
+                                </columnConstraints>
+
+                                <Label text="Giá khởi điểm"
+                                       GridPane.columnIndex="0"
+                                       GridPane.rowIndex="0"
+                                       styleClass="secondary-text"/>
+
+                                <Label text="Giá hiện tại"
+                                       GridPane.columnIndex="1"
+                                       GridPane.rowIndex="0"
+                                       styleClass="secondary-text"/>
+
+                                <Label fx:id="activeStartingPriceLabel"
+                                       GridPane.columnIndex="0"
+                                       GridPane.rowIndex="1"
+                                       styleClass="price-value"/>
+
+                                <Label fx:id="currentPriceLabel"
+                                       GridPane.columnIndex="1"
+                                       GridPane.rowIndex="1"
+                                       styleClass="current-price"/>
+
+                            </GridPane>
+
+                            <Separator/>
+
+                            <!-- Thời gian và số lượt trả giá -->
+                            <GridPane hgap="20"
+                                      vgap="12"
+                                      styleClass="auction-statistics">
+
+                                <columnConstraints>
+                                    <ColumnConstraints percentWidth="50"/>
+                                    <ColumnConstraints percentWidth="50"/>
+                                </columnConstraints>
+
+                                <Label text="Thời gian còn lại"
+                                       GridPane.columnIndex="0"
+                                       GridPane.rowIndex="0"
+                                       styleClass="secondary-text"/>
+
+                                <Label text="Số lượt trả giá"
+                                       GridPane.columnIndex="1"
+                                       GridPane.rowIndex="0"
+                                       styleClass="secondary-text"/>
+
+                                <Label fx:id="countdownLabel"
+                                       GridPane.columnIndex="0"
+                                       GridPane.rowIndex="1"
+                                       styleClass="countdown-label"/>
+
+                                <Label fx:id="bidCountLabel"
+                                       GridPane.columnIndex="1"
+                                       GridPane.rowIndex="1"
+                                       styleClass="stat-value"/>
+
+                            </GridPane>
+
+                            <Separator/>
+
+                            <!-- Khu vực đặt giá -->
+                            <VBox spacing="12"
+                                  styleClass="bidding-section">
+
+                                <Label text="THAM GIA ĐẤU GIÁ"
+                                       styleClass="section-title"/>
+
+                                <Label text="Nhập mức giá bạn muốn trả"
+                                       styleClass="secondary-text"/>
+
+                                <HBox spacing="10"
+                                      alignment="CENTER_LEFT">
+
+                                    <TextField fx:id="bidAmountField"
+                                               promptText="Nhập số tiền..."
+                                               HBox.hgrow="ALWAYS"
+                                               styleClass="bid-input"/>
+
+                                    <Label text="VNĐ"
+                                           styleClass="currency-label"/>
+
+                                </HBox>
+
+                                <Label fx:id="bidMessageLabel"
+                                       text=""
+                                       wrapText="true"
+                                       styleClass="bid-message"/>
+
+                                <Button fx:id="bidButton"
+                                        text="ĐẶT GIÁ"
+                                        onAction="#handlePlaceBid"
+                                        maxWidth="Infinity"
+                                        styleClass="bid-button"/>
+
+                            </VBox>
+
+                            <Separator/>
+
+                            <!-- Lịch sử trả giá -->
+                            <VBox spacing="10"
+                                  styleClass="bid-history-section">
+
+                                <Label text="LỊCH SỬ TRẢ GIÁ"
+                                       styleClass="section-title"/>
+
+                                <ListView fx:id="activeBidHistoryList"
+                                          prefHeight="200"
+                                          placeholder="Chưa có lượt trả giá nào"/>
+
+                            </VBox>
+
+                        </VBox>
+
+                        <!--3.Phiên đã kết thúc-->
+                        <VBox fx:id="endedSection"
+                              spacing="18"
+                              visible="false"
+                              managed="false"
+                              styleClass="status-section">
+
+                            <Label text="KẾT QUẢ PHIÊN ĐẤU GIÁ"
+                                   styleClass="section-title"/>
+
+                            <!-- Giá khởi điểm và giá chốt -->
+                            <GridPane hgap="20"
+                                      vgap="12"
+                                      styleClass="price-grid">
+
+                                <columnConstraints>
+                                    <ColumnConstraints percentWidth="50"/>
+                                    <ColumnConstraints percentWidth="50"/>
+                                </columnConstraints>
+
+                                <Label text="Giá khởi điểm"
+                                       GridPane.columnIndex="0"
+                                       GridPane.rowIndex="0"
+                                       styleClass="secondary-text"/>
+
+                                <Label text="Giá chốt phiên"
+                                       GridPane.columnIndex="1"
+                                       GridPane.rowIndex="0"
+                                       styleClass="secondary-text"/>
+
+                                <Label fx:id="endedStartingPriceLabel"
+                                       GridPane.columnIndex="0"
+                                       GridPane.rowIndex="1"
+                                       styleClass="price-value"/>
+
+                                <Label fx:id="finalPriceLabel"
+                                       GridPane.columnIndex="1"
+                                       GridPane.rowIndex="1"
+                                       styleClass="current-price"/>
+
+                            </GridPane>
+
+                            <Separator/>
+
+                            <!-- Người thắng cuộc -->
+                            <VBox spacing="6">
+
+                                <Label text="Người thắng cuộc"
+                                       styleClass="secondary-text"/>
+
+                                <Label fx:id="winnerLabel"
+                                       text="Tên người thắng cuộc"
+                                       styleClass="winner-label"/>
+
+                            </VBox>
+
+                            <!-- Thời điểm kết thúc -->
+                            <VBox spacing="6">
+
+                                <Label text="Thời điểm kết thúc"
+                                       styleClass="secondary-text"/>
+
+                                <Label fx:id="endTimeLabel"
+                                       styleClass="stat-value"/>
+
+                            </VBox>
+
+                            <Separator/>
+
+                            <!-- Lịch sử trả giá -->
+                            <VBox spacing="10"
+                                  styleClass="bid-history-section">
+
+                                <Label text="LỊCH SỬ TRẢ GIÁ"
+                                       styleClass="section-title"/>
+
+                                <ListView fx:id="endedBidHistoryList"
+                                          prefHeight="250"
+                                          placeholder="Không có lịch sử trả giá"/>
+                            </VBox>
+                        </VBox>
+                </HBox>
+            </content>
+        </ScrollPane>
+    </center>
+</BorderPane>
