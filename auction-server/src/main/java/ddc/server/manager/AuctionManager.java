@@ -30,9 +30,8 @@ public class AuctionManager {
     private final List<User> users;
     private final StorageManager storageManager;
     private final Object persistenceLock = new Object();
-
-    private Thread statusCheckerThread;
-    private volatile boolean isRunning;
+    private final List<AuctionObserver> observers = new CopyOnWriteArrayList<>();
+    private final AuctionScheduler scheduler;
 
     private AuctionManager() {
         this(new StorageManager());
@@ -42,6 +41,7 @@ public class AuctionManager {
         this.storageManager = Objects.requireNonNull(storageManager, "storageManager cannot be null");
         auctions = new ConcurrentHashMap<>();
         users = new CopyOnWriteArrayList<>();
+        scheduler = new AuctionScheduler(this);
         loadPersistedData();
         startStatusChecker();
     }
@@ -116,7 +116,57 @@ public class AuctionManager {
         persistState();
     }
 
-    private final List<AuctionObserver> observers = new CopyOnWriteArrayList<>();
+    /**
+     * Updates an auction before it starts and before any bid has been accepted.
+     * The auction ID remains the identity of the stored record.
+     */
+    public synchronized boolean updateAuction(Auction updatedAuction) {
+        if (updatedAuction == null || isBlank(updatedAuction.getAuctionId())) {
+            throw new IllegalArgumentException("Auction and auctionId cannot be null");
+        }
+
+        Auction currentAuction = auctions.get(updatedAuction.getAuctionId());
+        if (currentAuction == null) {
+            return false;
+        }
+        ensureAuctionEditable(currentAuction);
+        if (updatedAuction.getStatus() != AuctionStatus.OPEN) {
+            throw new IllegalArgumentException("Updated auction must remain OPEN");
+        }
+
+        auctions.put(updatedAuction.getAuctionId(), updatedAuction);
+        for (AuctionObserver observer : observers) {
+            updatedAuction.attach(observer);
+        }
+        persistState();
+        return true;
+    }
+
+    /** Deletes an auction before it starts and before any bid has been accepted. */
+    public synchronized boolean deleteAuction(String auctionId) {
+        if (isBlank(auctionId)) {
+            return false;
+        }
+
+        Auction auction = auctions.get(auctionId);
+        if (auction == null) {
+            return false;
+        }
+        ensureAuctionEditable(auction);
+        Auction removed = auctions.remove(auctionId);
+        if (removed != null) {
+            for (AuctionObserver observer : observers) {
+                removed.detach(observer);
+            }
+            persistState();
+            return true;
+        }
+        return false;
+    }
+
+    public boolean deleteAuction(int auctionId) {
+        return deleteAuction(String.valueOf(auctionId));
+    }
 
     public void attachObserver(AuctionObserver observer) {
         if (observer == null) return;
@@ -185,41 +235,18 @@ public class AuctionManager {
         return processBid(auctionId, bid);
     }
 
-    /**
-     * Khởi động một daemon thread để quét trạng thái mỗi giây.
-     */
+    /** Starts the scheduled status checker; repeated calls are idempotent. */
     public synchronized void startStatusChecker() {
-        if (isRunning) {
-            return;
-        }
-
-        isRunning = true;
-        statusCheckerThread = new Thread(() -> {
-            while (isRunning) {
-                checkAuctionStatuses();
-
-                try {
-                    Thread.sleep(1000);
-                } catch (InterruptedException exception) {
-                    Thread.currentThread().interrupt();
-                    isRunning = false;
-                }
-            }
-        }, "Auction-Status-Checker");
-
-        statusCheckerThread.setDaemon(true);
-        statusCheckerThread.start();
+        scheduler.start();
     }
 
-    /**
-     * Dừng daemon thread khi ứng dụng không cần quản lý đấu giá nữa.
-     */
+    /** Stops the scheduled status checker when the manager is no longer needed. */
     public synchronized void stopStatusChecker() {
-        isRunning = false;
+        scheduler.stop();
+    }
 
-        if (statusCheckerThread != null) {
-            statusCheckerThread.interrupt();
-        }
+    public boolean isStatusCheckerRunning() {
+        return scheduler.isRunning();
     }
 
     /**
@@ -267,5 +294,14 @@ public class AuctionManager {
 
     private boolean isBlank(String value) {
         return value == null || value.trim().isEmpty();
+    }
+
+    private void ensureAuctionEditable(Auction auction) {
+        if (auction.getStatus() != AuctionStatus.OPEN) {
+            throw new IllegalStateException("Only an OPEN auction can be edited or deleted");
+        }
+        if (!auction.getBidHistory().isEmpty()) {
+            throw new IllegalStateException("An auction with bids cannot be edited or deleted");
+        }
     }
 }
