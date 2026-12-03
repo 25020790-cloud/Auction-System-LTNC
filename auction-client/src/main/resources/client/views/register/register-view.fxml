@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import java.lang.*?>
+<?import java.util.*?>
+<?import javafx.scene.*?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<BorderPane xmlns="http://javafx.com/javafx"
+            xmlns:fx="http://javafx.com/fxml"
+            fx:controller="client.register.RegisterController"
+            stylesheets="@../../style/register-style.css">
+
+    <center>
+        <HBox alignment="CENTER" styleClass="register-container">
+
+            <!-- BÊN TRÁI -->
+            <VBox alignment="CENTER"
+                  spacing="20"
+                  styleClass="register-left"
+                  HBox.hgrow="ALWAYS">
+
+                <Label text="LUXURY AUCTIONS"
+                       styleClass="brand-subtitle"/>
+
+                <Region VBox.vgrow="ALWAYS"/>
+
+                <Label text="THAM GIA CỘNG ĐỒNG"
+                       styleClass="welcome-title"/>
+
+                <Label text="Khám phá những phiên đấu giá"
+                       styleClass="welcome-description"/>
+
+                <Label text="và sở hữu những món đồ độc đáo."
+                       styleClass="welcome-description"/>
+
+                <Region VBox.vgrow="ALWAYS"/>
+
+                <Label text="AUREUS AUCTION SYSTEM"
+                       styleClass="copyright"/>
+
+            </VBox>
+
+            <!-- BÊN PHẢI -->
+            <VBox alignment="CENTER"
+                  spacing="15"
+                  styleClass="register-right"
+                  HBox.hgrow="ALWAYS">
+
+                <Label text="Tạo tài khoản"
+                       styleClass="form-title"/>
+
+                <Label text="Đăng ký để bắt đầu tham gia đấu giá"
+                       styleClass="form-description"/>
+
+                <VBox spacing="6" maxWidth="320">
+                    <Label text="Tên đăng nhập"
+                           styleClass="field-label"/>
+
+                    <TextField fx:id="usernameField"
+                               promptText="Nhập tên đăng nhập"
+                               styleClass="input-field"/>
+                </VBox>
+
+                <VBox spacing="6" maxWidth="320">
+                    <Label text="Email"
+                           styleClass="field-label"/>
+
+                    <TextField fx:id="emailField"
+                               promptText="Nhập email"
+                               styleClass="input-field"/>
+                </VBox>
+
+                <VBox spacing="6" maxWidth="320">
+                    <Label text="Mật khẩu"
+                           styleClass="field-label"/>
+
+                    <PasswordField fx:id="passwordField"
+                                   promptText="Nhập mật khẩu"
+                                   styleClass="input-field"/>
+                </VBox>
+
+                <VBox spacing="6" maxWidth="320">
+                    <Label text="Xác nhận mật khẩu"
+                           styleClass="field-label"/>
+
+                    <PasswordField fx:id="confirmPasswordField"
+                                   promptText="Nhập lại mật khẩu"
+                                   styleClass="input-field"/>
+                </VBox>
+
+                <VBox spacing="8" maxWidth="320">
+                    <fx:define>
+                        <ToggleGroup fx:id="userTypeGroup"/>
+                    </fx:define>
+
+                    <Label text="Loại tài khoản"
+                           styleClass="field-label"/>
+
+                    <HBox spacing="25">
+                        <RadioButton fx:id="bidderRadio"
+                                     text="Người đấu giá"
+                                     toggleGroup="$userTypeGroup"
+                                     selected="true"
+                                     styleClass="account-radio"/>
+
+                        <RadioButton fx:id="sellerRadio"
+                                     text="Người bán"
+                                     toggleGroup="$userTypeGroup"
+                                     styleClass="account-radio"/>
+                    </HBox>
+                </VBox>
+
+                <Button text="ĐĂNG KÝ"
+                        onAction="#handleRegister"
+                        maxWidth="320"
+                        styleClass="register-button"/>
+
+                <HBox alignment="CENTER" spacing="5">
+                    <Label text="Đã có tài khoản?"
+                           styleClass="form-description"/>
+
+                    <Hyperlink text="Đăng nhập"
+                               onAction="#handleBackToLogin"
+                               styleClass="login-link"/>
+                </HBox>
+
+            </VBox>
+
+        </HBox>
+    </center>
+</BorderPane>
