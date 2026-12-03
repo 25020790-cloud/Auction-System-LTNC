@@ -49,10 +49,10 @@ public class LoginController {
 
     @FXML
     private void handleLogin() {
-        String email = emailField.getText();
+        String username = emailField.getText();
         String password = passwordField.getText();
 
-        String errorMessage = authService.validateLoginInput(email, password);
+        String errorMessage = authService.validateLoginInput(username, password);
 
         if (errorMessage != null) {
             Alert alert = new Alert(Alert.AlertType.WARNING);
@@ -65,7 +65,7 @@ public class LoginController {
         }
 
         //Lưu lựa chọn ghi nhớ đăng nhập
-        System.out.println("Email: " + email);
+        System.out.println("Username: " + username);
         System.out.println("Password: " + password);
         System.out.println("Ghi nhớ đăng nhập: " + rememberCheckBox.isSelected());
 
@@ -88,6 +88,28 @@ public class LoginController {
             Alert alert = new Alert(Alert.AlertType.ERROR);
             alert.setTitle("Lỗi");
             alert.setHeaderText("Không thể mở màn hình đấu giá");
+            alert.setContentText(e.getMessage());
+            alert.showAndWait();
+        }
+    }
+
+    @FXML
+    private void handleOpenRegister() {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/client/views/register/register-view.fxml"));
+
+            Scene scene = new Scene(loader.load());
+
+            Stage stage = (Stage) loginButton.getScene().getWindow();
+            stage.setScene(scene);
+            stage.setTitle("Auction - Đăng ký");
+
+        } catch (IOException e) {
+            e.printStackTrace();
+
+            Alert alert = new Alert(Alert.AlertType.ERROR);
+            alert.setTitle("Lỗi");
+            alert.setHeaderText("Không thể mở màn hình đăng ký");
             alert.setContentText(e.getMessage());
             alert.showAndWait();
         }
