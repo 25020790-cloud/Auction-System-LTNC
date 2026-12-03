@@ -1,0 +1,231 @@
+package ddc.server.network;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import ddc.server.dao.StorageManager;
+import ddc.server.manager.AuctionManager;
+import ddc.server.model.Auction;
+import ddc.server.model.AuctionStatus;
+import ddc.server.model.item.Electronics;
+import ddc.server.model.user.Bidder;
+import ddc.server.model.user.Seller;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.lang.reflect.Constructor;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class ClientHandlerTest {
+
+    @TempDir
+    Path tempDir;
+
+    private AuctionManager manager;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        StorageManager storageManager = new StorageManager(
+                tempDir.resolve("handler-users.dat").toString(),
+                tempDir.resolve("handler-auctions.dat").toString());
+        Constructor<AuctionManager> constructor =
+                AuctionManager.class.getDeclaredConstructor(StorageManager.class);
+        constructor.setAccessible(true);
+        manager = constructor.newInstance(storageManager);
+    }
+
+    @AfterEach
+    void tearDown() {
+        manager.stopStatusChecker();
+    }
+
+    @Test
+    void testConstructorRejectsNullArguments() throws Exception {
+        assertThrows(NullPointerException.class, () -> new ClientHandler(null, manager));
+        try (Socket socket = new Socket()) {
+            assertThrows(NullPointerException.class, () -> new ClientHandler(socket, null));
+        }
+    }
+
+    @Test
+    void testRequestAndResponseGettersAndSetters() {
+        Request request = new Request(Request.Action.LOGIN, "initial");
+        assertEquals(Request.Action.LOGIN, request.getAction());
+        assertEquals("initial", request.getPayload());
+
+        request.setAction(Request.Action.GET_ALL_AUCTIONS);
+        request.setPayload("updated");
+        assertEquals(Request.Action.GET_ALL_AUCTIONS, request.getAction());
+        assertEquals("updated", request.getPayload());
+
+        Response response = new Response(false, "err", null);
+        assertFalse(response.isSuccess());
+        assertEquals("err", response.getMessage());
+
+        response.setSuccess(true);
+        response.setMessage("ok");
+        response.setData("payload");
+        assertTrue(response.isSuccess());
+        assertEquals("ok", response.getMessage());
+        assertEquals("payload", response.getData());
+    }
+
+    @Test
+    void testRegisterLoginCreateAuctionAndPlaceBidFlows() throws Exception {
+        Seller seller = new Seller("seller-1", "seller_user", "pass123", "seller@test.com");
+        Bidder bidder = new Bidder("bidder-1", "bidder_user", "pass123", "bidder@test.com", 5_000.0);
+
+        runWithHandler((output, input) -> {
+            // 1. Gửi đối tượng không phải Request
+            Response nonRequestResp = sendObject(output, input, "not-a-request");
+            assertFalse(nonRequestResp.isSuccess());
+            assertTrue(nonRequestResp.getMessage().contains("Invalid request"));
+
+            // 2. Gửi Request có action là null
+            Response nullActionResp = sendObject(output, input, new Request(null, null));
+            assertFalse(nullActionResp.isSuccess());
+            assertTrue(nullActionResp.getMessage().contains("action is required"));
+
+            // 3. REGISTER với payload sai kiểu và đúng kiểu
+            Response invalidRegister = sendObject(output, input,
+                    new Request(Request.Action.REGISTER, "wrong-payload"));
+            assertFalse(invalidRegister.isSuccess());
+
+            Response registerSeller = sendObject(output, input,
+                    new Request(Request.Action.REGISTER, seller));
+            assertTrue(registerSeller.isSuccess());
+            assertEquals("seller-1", registerSeller.getData());
+
+            Response registerBidder = sendObject(output, input,
+                    new Request(Request.Action.REGISTER, bidder));
+            assertTrue(registerBidder.isSuccess());
+            assertEquals("bidder-1", registerBidder.getData());
+
+            // 4. CREATE_AUCTION khi chưa đăng nhập
+            Auction draftAuction = new Auction(
+                    "auc-1",
+                    new Electronics("item-1", "MacBook", "Pro M3", 1_000.0, "Apple", 12),
+                    seller);
+            draftAuction.setStatus(AuctionStatus.RUNNING);
+
+            Response unauthCreate = sendObject(output, input,
+                    new Request(Request.Action.CREATE_AUCTION, draftAuction));
+            assertFalse(unauthCreate.isSuccess());
+
+            // 5. LOGIN với tư cách Seller rồi tạo phiên đấu giá
+            Response sellerLogin = sendObject(output, input,
+                    new Request(Request.Action.LOGIN,
+                            new Request.Credentials("seller_user", "pass123")));
+            assertTrue(sellerLogin.isSuccess());
+            assertInstanceOf(Seller.class, sellerLogin.getData());
+
+            Response invalidAuctionPayload = sendObject(output, input,
+                    new Request(Request.Action.CREATE_AUCTION, "not-an-auction"));
+            assertFalse(invalidAuctionPayload.isSuccess());
+
+            Response createAuctionResp = sendObject(output, input,
+                    new Request(Request.Action.CREATE_AUCTION, draftAuction));
+            assertTrue(createAuctionResp.isSuccess());
+            assertEquals("auc-1", createAuctionResp.getData());
+            assertNotNull(manager.getAuctionById("auc-1"));
+
+            // 6. Seller thử đặt giá (phải bị từ chối)
+            Response sellerBidResp = sendObject(output, input,
+                    new Request(Request.Action.PLACE_BID,
+                            new Request.BidSubmission("auc-1", 1_200.0)));
+            assertFalse(sellerBidResp.isSuccess());
+            assertTrue(sellerBidResp.getMessage().contains("Only a bidder"));
+
+            // 7. Chuyển sang LOGIN với tư cách Bidder
+            Response bidderLogin = sendObject(output, input,
+                    new Request(Request.Action.LOGIN,
+                            new Request.Credentials("bidder_user", "pass123")));
+            assertTrue(bidderLogin.isSuccess());
+            assertInstanceOf(Bidder.class, bidderLogin.getData());
+
+            // 8. Bidder thử tạo phiên đấu giá (phải bị từ chối)
+            Response bidderCreateResp = sendObject(output, input,
+                    new Request(Request.Action.CREATE_AUCTION, draftAuction));
+            assertFalse(bidderCreateResp.isSuccess());
+            assertTrue(bidderCreateResp.getMessage().contains("Only a seller"));
+
+            // 9. Lấy danh sách phiên đấu giá
+            Response allAuctionsResp = sendObject(output, input,
+                    new Request(Request.Action.GET_ALL_AUCTIONS, null));
+            assertTrue(allAuctionsResp.isSuccess());
+            assertInstanceOf(List.class, allAuctionsResp.getData());
+            assertEquals(1, ((List<?>) allAuctionsResp.getData()).size());
+
+            // 10. Đặt giá sai payload, giá thấp hơn giá hiện tại và đặt giá hợp lệ
+            Response invalidBidPayload = sendObject(output, input,
+                    new Request(Request.Action.PLACE_BID, "not-a-bid"));
+            assertFalse(invalidBidPayload.isSuccess());
+
+            Response lowBidResp = sendObject(output, input,
+                    new Request(Request.Action.PLACE_BID,
+                            new Request.BidSubmission("auc-1", 500.0)));
+            assertFalse(lowBidResp.isSuccess());
+
+            Response validBidResp = sendObject(output, input,
+                    new Request(Request.Action.PLACE_BID,
+                            new Request.BidSubmission("auc-1", 1_250.0)));
+            assertTrue(validBidResp.isSuccess());
+            assertEquals(1_250.0, (Double) validBidResp.getData());
+        });
+    }
+
+    private void runWithHandler(ClientSession session) throws Exception {
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try (ServerSocket serverSocket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            Future<?> handlerTask = executor.submit(() -> {
+                try (Socket accepted = serverSocket.accept()) {
+                    new ClientHandler(accepted, manager).run();
+                } catch (Exception exception) {
+                    throw new RuntimeException(exception);
+                }
+            });
+
+            try (Socket clientSocket = new Socket(
+                    InetAddress.getLoopbackAddress(), serverSocket.getLocalPort());
+                 ObjectOutputStream output = new ObjectOutputStream(clientSocket.getOutputStream())) {
+                clientSocket.setSoTimeout(3_000);
+                output.flush();
+                try (ObjectInputStream input = new ObjectInputStream(clientSocket.getInputStream())) {
+                    session.execute(output, input);
+                }
+            }
+
+            handlerTask.get(3, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private Response sendObject(
+            ObjectOutputStream output, ObjectInputStream input, Object payload) throws Exception {
+        output.reset();
+        output.writeObject(payload);
+        output.flush();
+        return (Response) input.readObject();
+    }
+
+    @FunctionalInterface
+    private interface ClientSession {
+        void execute(ObjectOutputStream output, ObjectInputStream input) throws Exception;
+    }
+}
