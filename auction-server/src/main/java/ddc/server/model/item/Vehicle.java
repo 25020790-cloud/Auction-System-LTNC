@@ -1,6 +1,8 @@
 package ddc.server.model.item;
 
 public class Vehicle extends Item {
+    private static final long serialVersionUID = 1L;
+
     private String vin;
     private int mileage;
 

@@ -1,6 +1,8 @@
 package ddc.server.model.item;
 
 public class Electronics extends Item{
+    private static final long serialVersionUID = 1L;
+
     private String brand;
     private int warrantyMonths;
     public Electronics(String id, String name, String description, double startingPrice, String brand, int warrantyMonths) {

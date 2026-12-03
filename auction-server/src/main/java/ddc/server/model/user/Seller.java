@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class Seller extends User {
+    private static final long serialVersionUID = 1L;
+
     // Thuoc tinh dac thu cua nguoi ban: danh sach cac san pham dang ban
     private List<String> postedItemIds;
 

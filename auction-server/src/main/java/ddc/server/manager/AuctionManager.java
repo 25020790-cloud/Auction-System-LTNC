@@ -1,89 +1,256 @@
 package ddc.server.manager;
 
+import ddc.server.dao.StorageManager;
+import ddc.server.exception.AuctionClosedException;
+import ddc.server.exception.AuthenticationException;
+import ddc.server.exception.InvalidBidException;
 import ddc.server.model.Auction;
+import ddc.server.model.AuctionStatus;
 import ddc.server.model.Bid;
+import ddc.server.model.user.User;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
+/**
+ * Lớp quản lý người dùng và phiên đấu giá, đồng thời lưu trạng thái xuống file.
+ */
 public class AuctionManager {
-    private static AuctionManager instance;
 
-    private final List<Auction> auctions;
+    private static volatile AuctionManager instance;
+
+    // Các collection này an toàn khi luồng nền đang duyệt dữ liệu.
+    private final Map<String, Auction> auctions;
+    private final List<User> users;
+    private final StorageManager storageManager;
+    private final Object persistenceLock = new Object();
+
+    private Thread statusCheckerThread;
+    private volatile boolean isRunning;
 
     private AuctionManager() {
-        auctions = new ArrayList<>();
+        this(new StorageManager());
+    }
+
+    AuctionManager(StorageManager storageManager) {
+        this.storageManager = Objects.requireNonNull(storageManager, "storageManager cannot be null");
+        auctions = new ConcurrentHashMap<>();
+        users = new CopyOnWriteArrayList<>();
+        loadPersistedData();
         startStatusChecker();
     }
 
-    public static synchronized AuctionManager getInstance() {
+    /**
+     * Trả về đối tượng AuctionManager duy nhất của chương trình.
+     */
+    public static AuctionManager getInstance() {
         if (instance == null) {
-            instance = new AuctionManager();
+            synchronized (AuctionManager.class) {
+                if (instance == null) {
+                    instance = new AuctionManager();
+                }
+            }
         }
         return instance;
     }
 
-    public synchronized void addAuction(Auction auction) {
-        if (auction == null) {
-            throw new IllegalArgumentException("Auction cannot be null");
+    /**
+     * Thêm một người dùng để có thể xác thực khi đăng nhập.
+     */
+    public void addUser(User user) {
+        if (user == null) {
+            throw new IllegalArgumentException("User cannot be null");
         }
-        auctions.add(auction);
+        users.add(user);
+        persistState();
     }
 
-    public synchronized List<Auction> getAllAuctions() {
-        return new ArrayList<>(auctions);
+    /** Registers a user and rejects duplicate IDs or usernames. */
+    public synchronized void registerUser(User user) {
+        if (user == null || isBlank(user.getUserId()) || isBlank(user.getUserName())) {
+            throw new IllegalArgumentException("User, userId, and username are required");
+        }
+
+        boolean alreadyRegistered = users.stream().anyMatch(existing ->
+                user.getUserId().equals(existing.getUserId())
+                        || user.getUserName().equals(existing.getUserName()));
+        if (alreadyRegistered) {
+            throw new IllegalArgumentException("User ID or username is already registered");
+        }
+
+        addUser(user);
     }
 
-    public synchronized Auction getAuctionById(String auctionId) {
-        for (Auction auction : auctions) {
-            if (auctionId != null && auctionId.equals(auction.getAuctionId())) {
-                return auction;
+    /**
+     * Kiểm tra tên đăng nhập và mật khẩu trong danh sách users.
+     */
+    public User authenticateUser(String username, String password) throws AuthenticationException {
+        if (username == null || password == null) {
+            throw new AuthenticationException("Tên đăng nhập hoặc mật khẩu không chính xác.");
+        }
+
+        for (User user : users) {
+            if (username.equals(user.getUserName()) && password.equals(user.getPassword())) {
+                return user;
             }
         }
-        return null;
+
+        throw new AuthenticationException("Tên đăng nhập hoặc mật khẩu không chính xác.");
     }
 
-    public boolean placeBid(String auctionId, Bid newBid) {
-        if (newBid == null || newBid.getBidder() == null
-                || !newBid.getBidder().isActive()) {
-            return false;
+    /**
+     * Thêm hoặc cập nhật một phiên đấu giá theo auctionId.
+     */
+    public void addAuction(Auction auction) {
+        if (auction == null || auction.getAuctionId() == null) {
+            throw new IllegalArgumentException("Auction and auctionId cannot be null");
         }
+        auctions.put(auction.getAuctionId(), auction);
+        persistState();
+    }
 
+    public Auction getAuctionById(String auctionId) {
+        if (auctionId == null) {
+            return null;
+        }
+        return auctions.get(auctionId);
+    }
+
+    public Auction getAuctionById(int auctionId) {
+        return getAuctionById(String.valueOf(auctionId));
+    }
+
+    /**
+     * Trả về bản sao để code bên ngoài không sửa trực tiếp collection bên trong.
+     */
+    public List<Auction> getAllAuctions() {
+        return new ArrayList<>(auctions.values());
+    }
+
+    public List<User> getAllUsers() {
+        return new ArrayList<>(users);
+    }
+
+    /**
+     * Tìm phiên đấu giá, sau đó ủy quyền việc kiểm tra và cập nhật giá cho Auction.
+     */
+    public boolean processBid(int auctionId, Bid bid)
+            throws InvalidBidException, AuctionClosedException {
+        return processBid(String.valueOf(auctionId), bid);
+    }
+
+    /**
+     * Phiên bản dùng String để phù hợp với auctionId trong lớp Auction hiện tại.
+     */
+    public boolean processBid(String auctionId, Bid bid)
+            throws InvalidBidException, AuctionClosedException {
         Auction auction = getAuctionById(auctionId);
+
         if (auction == null) {
-            return false;
+            throw new AuctionClosedException("Không tìm thấy phiên đấu giá với ID: " + auctionId);
         }
 
-        // Auction kiểm tra giá và cập nhật bid bên trong ReentrantLock.
-        return auction.placeBid(newBid);
+        boolean accepted = auction.placeBid(bid);
+        if (accepted) {
+            persistState();
+        }
+        return accepted;
     }
 
-    private void startStatusChecker() {
-        Thread statusChecker = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                while (!Thread.currentThread().isInterrupted()) {
-                    checkAuctionStatuses();
+    /**
+     * Giữ lại tên hàm cũ để các lớp gọi trước đây vẫn hoạt động.
+     */
+    public boolean placeBid(String auctionId, Bid bid)
+            throws InvalidBidException, AuctionClosedException {
+        return processBid(auctionId, bid);
+    }
 
-                    try {
-                        Thread.sleep(1000);
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    }
+    /**
+     * Khởi động một daemon thread để quét trạng thái mỗi giây.
+     */
+    public synchronized void startStatusChecker() {
+        if (isRunning) {
+            return;
+        }
+
+        isRunning = true;
+        statusCheckerThread = new Thread(() -> {
+            while (isRunning) {
+                checkAuctionStatuses();
+
+                try {
+                    Thread.sleep(1000);
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    isRunning = false;
                 }
             }
-        });
+        }, "Auction-Status-Checker");
 
-        // Thread nền không ngăn chương trình tắt khi ứng dụng đóng.
-        statusChecker.setDaemon(true);
-        statusChecker.start();
+        statusCheckerThread.setDaemon(true);
+        statusCheckerThread.start();
     }
 
-    private synchronized void checkAuctionStatuses() {
-        long currentTime = System.currentTimeMillis();
+    /**
+     * Dừng daemon thread khi ứng dụng không cần quản lý đấu giá nữa.
+     */
+    public synchronized void stopStatusChecker() {
+        isRunning = false;
 
-        for (Auction auction : auctions) {
-            auction.checkTimeAndUpdateStatus(currentTime);
+        if (statusCheckerThread != null) {
+            statusCheckerThread.interrupt();
         }
+    }
+
+    /**
+     * Auction tự chuyển OPEN -> RUNNING và RUNNING -> FINISHED theo thời gian hiện tại.
+     */
+    public void checkAuctionStatuses() {
+        long currentTime = System.currentTimeMillis();
+        boolean statusChanged = false;
+
+        for (Auction auction : auctions.values()) {
+            AuctionStatus previousStatus = auction.getStatus();
+            auction.checkTimeAndUpdateStatus(currentTime);
+            if (previousStatus != auction.getStatus()) {
+                statusChanged = true;
+            }
+        }
+
+        if (statusChanged) {
+            persistState();
+        }
+    }
+
+    private void loadPersistedData() {
+        try {
+            for (User user : storageManager.loadUsers()) {
+                users.add(user);
+            }
+            for (Auction auction : storageManager.loadAuctions()) {
+                auctions.put(auction.getAuctionId(), auction);
+            }
+        } catch (IOException | ClassNotFoundException exception) {
+            throw new IllegalStateException("Could not load auction data from storage", exception);
+        }
+    }
+
+    private void persistState() {
+        synchronized (persistenceLock) {
+            try {
+                storageManager.saveAll(new ArrayList<>(users), new ArrayList<>(auctions.values()));
+            } catch (IOException exception) {
+                throw new IllegalStateException("Could not save auction data to storage", exception);
+            }
+        }
+    }
+
+    private boolean isBlank(String value) {
+        return value == null || value.trim().isEmpty();
     }
 }

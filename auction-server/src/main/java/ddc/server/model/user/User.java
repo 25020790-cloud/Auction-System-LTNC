@@ -1,6 +1,8 @@
 package ddc.server.model.user;
+import java.io.Serializable;
 
-public abstract class User{
+public abstract class User implements Serializable {
+    private static final long serialVersionUID = 1L;
     protected String userId;
     protected String userName;
     protected String password;

@@ -1,6 +1,8 @@
 package ddc.server.model.item;
+import java.io.Serializable;
 
-public abstract class Item {
+public abstract class Item  implements Serializable {
+    private static final long serialVersionUID = 1L;
     protected String itemId;
     protected String name;
     protected String description;

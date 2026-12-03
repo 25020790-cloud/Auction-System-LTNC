@@ -2,7 +2,10 @@ package ddc.server.model;
 
 import ddc.server.model.user.Bidder;
 
-public class Bid {
+import java.io.Serializable;
+
+public class Bid  implements Serializable {
+    private static final long serialVersionUID = 1L;
     private String bidId;
     private Bidder bidder;
     private double amount;

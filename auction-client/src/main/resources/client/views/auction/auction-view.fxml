@@ -11,7 +11,7 @@
 <?import javafx.scene.image.Image?>
 <BorderPane xmlns="http://javafx.com/javafx/21"
             xmlns:fx="http://javafx.com/fxml/1"
-            fx:controller="client.auction.AuctionListController"
+            fx:controller="client.auction.AuctionController"
             stylesheets="@../../style/auction-style.css">
     <!--Thanh điều hướng-->
     <top>

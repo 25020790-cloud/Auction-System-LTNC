@@ -1,5 +1,7 @@
 package ddc.server.model;
 
+import ddc.server.exception.AuctionClosedException;
+import ddc.server.exception.InvalidBidException;
 import ddc.server.model.item.Item;
 import ddc.server.model.user.Seller;
 import ddc.server.observer.AuctionSubject;
@@ -7,21 +9,25 @@ import ddc.server.observer.AuctionSubject;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.io.Serializable;
 
-public class Auction extends AuctionSubject {
+public class Auction extends AuctionSubject  implements Serializable {
+    private static final long serialVersionUID = 1L;
+
     private String auctionId;
     private Item item;
     private Seller seller;
     private double currentPrice;
     private AuctionStatus status;
     private List<Bid> bidHistory;
-
-    // Thời gian bắt đầu và kết thúc tính bằng mili giây.
+    
     private final long startTime;
     private final long endTime;
 
-    // Dùng khóa này để tránh hai bid cập nhật giá cùng lúc.
-    private final ReentrantLock lock = new ReentrantLock();
+    private transient ReentrantLock lock = new ReentrantLock();
 
     public Auction(String auctionId, Item item, Seller seller) {
         this(auctionId, item, seller, System.currentTimeMillis(), Long.MAX_VALUE);
@@ -38,14 +44,34 @@ public class Auction extends AuctionSubject {
         this.endTime = endTime;
     }
 
-    public boolean placeBid(Bid newBid) {
+    private void readObject(ObjectInputStream in) throws IOException, ClassNotFoundException {
+        in.defaultReadObject();
+        this.lock = new ReentrantLock();
+        this.observers = new ArrayList<>();
+    }
+
+    private void writeObject(ObjectOutputStream out) throws IOException {
         lock.lock();
         try {
-            if (newBid == null || newBid.getBidder() == null
-                    || !newBid.getBidder().isActive()
-                    || status != AuctionStatus.RUNNING
-                    || newBid.getAmount() <= currentPrice) {
-                return false;
+            out.defaultWriteObject();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public boolean placeBid(Bid newBid) throws InvalidBidException, AuctionClosedException{
+        lock.lock();
+        try {
+            if (status != AuctionStatus.RUNNING) {
+                throw new AuctionClosedException("Phiên đấu giá đã đóng hoặc chưa bắt đầu.");
+            }
+
+            if (newBid == null || newBid.getBidder() == null || !newBid.getBidder().isActive()) {
+                throw new InvalidBidException("Bid không hợp lệ hoặc người đấu giá không hoạt động.");
+            }
+
+            if (newBid.getAmount() <= currentPrice) {
+                throw new InvalidBidException(("Giá đặt (" + newBid.getAmount() + ") phải lớn hơn giá hiện tại (" + currentPrice + ")."));
             }
 
             currentPrice = newBid.getAmount();
@@ -74,7 +100,6 @@ public class Auction extends AuctionSubject {
         }
     }
 
-    // Trả về true nếu trạng thái mới hợp lệ.
     public boolean setStatus(AuctionStatus newStatus) {
         lock.lock();
         try {
