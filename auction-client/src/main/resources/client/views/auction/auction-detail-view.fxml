@@ -386,6 +386,7 @@
                                           placeholder="Không có lịch sử trả giá"/>
                             </VBox>
                         </VBox>
+                    </VBox>
                 </HBox>
             </content>
         </ScrollPane>
