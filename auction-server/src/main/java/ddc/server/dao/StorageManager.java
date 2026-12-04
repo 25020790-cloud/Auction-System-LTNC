@@ -1,6 +1,14 @@
 package ddc.server.dao;
 
 import ddc.server.model.Auction;
+import ddc.server.model.AuctionStatus;
+import ddc.server.model.item.Art;
+import ddc.server.model.item.Electronics;
+import ddc.server.model.item.Item;
+import ddc.server.model.item.Vehicle;
+import ddc.server.model.user.Admin;
+import ddc.server.model.user.Bidder;
+import ddc.server.model.user.Seller;
 import ddc.server.model.user.User;
 
 import java.io.BufferedInputStream;
@@ -24,16 +32,27 @@ public class StorageManager {
 
     private final String usersFilePath;
     private final String auctionsFilePath;
+    private final boolean autoSeed;
 
     public StorageManager() {
         Path dataDirectory = findServerDataDirectory();
         this.usersFilePath = dataDirectory.resolve("users.dat").toString();
         this.auctionsFilePath = dataDirectory.resolve("auctions.dat").toString();
+        this.autoSeed = true;
+        seedDefaultDataIfMissing();
     }
 
     public StorageManager(String usersFilePath, String auctionsFilePath) {
+        this(usersFilePath, auctionsFilePath, false);
+    }
+
+    public StorageManager(String usersFilePath, String auctionsFilePath, boolean autoSeed) {
         this.usersFilePath = usersFilePath;
         this.auctionsFilePath = auctionsFilePath;
+        this.autoSeed = autoSeed;
+        if (this.autoSeed) {
+            seedDefaultDataIfMissing();
+        }
     }
 
     public synchronized void saveUsers(List<User> users) throws IOException {
@@ -41,6 +60,9 @@ public class StorageManager {
     }
 
     public synchronized List<User> loadUsers() throws IOException, ClassNotFoundException {
+        if (autoSeed && Files.notExists(Paths.get(usersFilePath))) {
+            seedDefaultDataIfMissing();
+        }
         return readListFromFile(usersFilePath, User.class);
     }
 
@@ -49,6 +71,9 @@ public class StorageManager {
     }
 
     public synchronized List<Auction> loadAuctions() throws IOException, ClassNotFoundException {
+        if (autoSeed && Files.notExists(Paths.get(auctionsFilePath))) {
+            seedDefaultDataIfMissing();
+        }
         return readListFromFile(auctionsFilePath, Auction.class);
     }
 
@@ -56,6 +81,57 @@ public class StorageManager {
     public synchronized void saveAll(List<User> users, List<Auction> auctions) throws IOException {
         saveUsers(users);
         saveAuctions(auctions);
+    }
+
+    private synchronized void seedDefaultDataIfMissing() {
+        Path usersPath = Paths.get(usersFilePath);
+        Path auctionsPath = Paths.get(auctionsFilePath);
+
+        if (Files.exists(usersPath) && Files.exists(auctionsPath)) {
+            return;
+        }
+
+        try {
+            Admin admin = new Admin("ADMIN-01", "admin", "admin123", "admin@ddc.vn", "SUPER_ADMIN");
+            Seller seller = new Seller("SELLER-01", "seller1", "123456", "seller1@ddc.vn");
+            Bidder bidder1 = new Bidder("BIDDER-01", "bidder1", "123456", "bidder1@ddc.vn", 50_000_000.0);
+            Bidder bidder2 = new Bidder("BIDDER-02", "bidder2", "123456", "bidder2@ddc.vn", 80_000_000.0);
+
+            if (Files.notExists(usersPath)) {
+                saveUsers(List.of(admin, seller, bidder1, bidder2));
+            }
+
+            if (Files.notExists(auctionsPath)) {
+                long now = System.currentTimeMillis();
+                long oneDayMillis = 24L * 60 * 60 * 1000;
+
+                Item laptop = new Electronics(
+                        "ITEM-01", "MacBook Pro M3", "Laptop 16GB RAM, 512GB SSD",
+                        25_000_000.0, "Apple", 12
+                );
+                Item painting = new Art(
+                        "ITEM-02", "Tranh Sơn Dầu Phố Cổ", "Tác phẩm nghệ thuật vẽ tay",
+                        10_000_000.0, "Bùi Xuân Phái", 1985
+                );
+                Item motorbike = new Vehicle(
+                        "ITEM-03", "Vespa Sprint 150", "Xe tay ga phiên bản đặc biệt",
+                        45_000_000.0, "Piaggio", 2024
+                );
+
+                Auction auction1 = new Auction("AUC-01", laptop, seller, now, now + oneDayMillis);
+                auction1.setStatus(AuctionStatus.RUNNING);
+
+                Auction auction2 = new Auction("AUC-02", painting, seller, now, now + 2 * oneDayMillis);
+                auction2.setStatus(AuctionStatus.RUNNING);
+
+                Auction auction3 = new Auction("AUC-03", motorbike, seller, now, now + 3 * oneDayMillis);
+                auction3.setStatus(AuctionStatus.RUNNING);
+
+                saveAuctions(List.of(auction1, auction2, auction3));
+            }
+        } catch (IOException e) {
+            throw new IllegalStateException("Không thể khởi tạo dữ liệu mẫu mặc định", e);
+        }
     }
 
     private <T> void writeListToFile(List<T> data, String filePath) throws IOException {
@@ -68,8 +144,9 @@ public class StorageManager {
         List<T> listToWrite = (data != null) ? new ArrayList<>(data) : new ArrayList<>();
         Path temporaryFile = Files.createTempFile(parentDirectory, target.getFileName().toString(), ".tmp");
         try {
-            try (ObjectOutputStream output = new ObjectOutputStream(
-                    new BufferedOutputStream(new FileOutputStream(temporaryFile.toFile())))) {
+            try (FileOutputStream fos = new FileOutputStream(temporaryFile.toFile());
+                 BufferedOutputStream bos = new BufferedOutputStream(fos);
+                 ObjectOutputStream output = new ObjectOutputStream(bos)) {
                 output.writeObject(listToWrite);
                 output.flush();
             }
@@ -92,8 +169,9 @@ public class StorageManager {
             return new ArrayList<>();
         }
 
-        try (ObjectInputStream ois = new ObjectInputStream(
-                new BufferedInputStream(new FileInputStream(file.toFile())))) {
+        try (FileInputStream fis = new FileInputStream(file.toFile());
+             BufferedInputStream bis = new BufferedInputStream(fis);
+             ObjectInputStream ois = new ObjectInputStream(bis)) {
             Object obj = ois.readObject();
             if (obj instanceof List<?>) {
                 List<T> result = new ArrayList<>();
