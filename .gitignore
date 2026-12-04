@@ -26,3 +26,7 @@ build/
 # System OS files
 .DS_Store
 Thumbs.db
+
+# Tuan 9: Bo qua file du lieu nhi phan Serialization
+auction-server/data/
+*.dat

@@ -1,0 +1,212 @@
+package ddc.server.network;
+
+import ddc.server.exception.AuctionClosedException;
+import ddc.server.exception.AuthenticationException;
+import ddc.server.exception.InvalidBidException;
+import ddc.server.manager.AuctionManager;
+import ddc.server.model.Auction;
+import ddc.server.model.Bid;
+import ddc.server.model.user.Bidder;
+import ddc.server.model.user.Seller;
+import ddc.server.model.user.User;
+import ddc.server.model.AuctionStatus;
+import ddc.server.observer.AuctionObserver;
+
+import java.io.EOFException;
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.net.Socket;
+import java.util.Objects;
+import java.util.UUID;
+
+/** Handles serialized requests for one connected client. */
+public class ClientHandler implements Runnable, AuctionObserver {
+    private final Socket clientSocket;
+    private final AuctionManager auctionManager;
+    private final AuctionServer server;
+    private volatile ObjectOutputStream output;
+    private User authenticatedUser;
+    private final ThreadLocal<Boolean> processingRequest = ThreadLocal.withInitial(() -> false);
+
+    public ClientHandler(Socket clientSocket) {
+        this(clientSocket, AuctionManager.getInstance());
+    }
+
+    public ClientHandler(Socket clientSocket, AuctionManager auctionManager) {
+        this(clientSocket, auctionManager, null);
+    }
+
+    ClientHandler(Socket clientSocket, AuctionManager auctionManager, AuctionServer server) {
+        this.clientSocket = Objects.requireNonNull(clientSocket, "clientSocket cannot be null");
+        this.auctionManager = Objects.requireNonNull(auctionManager, "auctionManager cannot be null");
+        this.server = server;
+    }
+
+    @Override
+    public void run() {
+        try (Socket socket = clientSocket;
+             ObjectOutputStream stream = new ObjectOutputStream(socket.getOutputStream())) {
+            this.output = stream;
+            auctionManager.attachObserver(this);
+            // Write the stream header before waiting for the client's ObjectInputStream.
+            stream.flush();
+            try (ObjectInputStream input = new ObjectInputStream(socket.getInputStream())) {
+                while (!socket.isClosed()) {
+                    Object incoming;
+                    try {
+                        incoming = input.readObject();
+                    } catch (EOFException exception) {
+                        break;
+                    }
+
+                    Response response;
+                    if (incoming instanceof Request) {
+                        processingRequest.set(true);
+                        try {
+                            response = handleRequest((Request) incoming);
+                        } finally {
+                            processingRequest.remove();
+                        }
+                    } else {
+                        response = failure("Invalid request: expected a Request object");
+                    }
+
+                    // Clear the object cache so repeated responses contain fresh state.
+                    sendResponse(response);
+                }
+            }
+        } catch (IOException | ClassNotFoundException exception) {
+            System.err.println("Client connection failed: " + exception.getMessage());
+        } finally {
+            auctionManager.detachObserver(this);
+            output = null;
+            if (server != null) server.removeClient(this);
+        }
+    }
+
+    public synchronized void sendResponse(Response response) {
+        ObjectOutputStream stream = output;
+        if (stream == null || response == null) return;
+        try {
+            stream.reset();
+            stream.writeObject(response);
+            stream.flush();
+        } catch (IOException exception) {
+            try { clientSocket.close(); } catch (IOException ignored) { }
+        }
+    }
+
+    @Override
+    public void update(Auction auction, Bid newBid) {
+        if (output == null || auction == null) return;
+        if (newBid != null) {
+            // The bidder receives the normal request response with the new price.
+            // Other connected clients receive this asynchronous update.
+            if (!processingRequest.get()) {
+                sendResponse(new Response(true, "Bid updated", auction,
+                        Response.Type.PUSH_BID_UPDATE));
+            }
+        } else if (auction.getStatus() == AuctionStatus.FINISHED
+                || auction.getStatus() == AuctionStatus.CANCELED) {
+            sendResponse(new Response(true, "Auction closed", auction, Response.Type.PUSH_AUCTION_CLOSED));
+        }
+    }
+
+    private Response handleRequest(Request request) {
+        if (request.getAction() == null) {
+            return failure("Request action is required");
+        }
+
+        try {
+            switch (request.getAction()) {
+                case LOGIN:
+                    return login(request.getPayload());
+                case REGISTER:
+                    return register(request.getPayload());
+                case GET_ALL_AUCTIONS:
+                    return new Response(true, "Auction list loaded", auctionManager.getAllAuctions());
+                case CREATE_AUCTION:
+                    return createAuction(request.getPayload());
+                case PLACE_BID:
+                    return placeBid(request.getPayload());
+                default:
+                    return failure("Unsupported request action");
+            }
+        } catch (AuthenticationException | InvalidBidException | AuctionClosedException exception) {
+            return failure(exception.getMessage());
+        } catch (IllegalArgumentException exception) {
+            return failure(exception.getMessage());
+        } catch (RuntimeException exception) {
+            System.err.println("Could not process client request: " + exception.getMessage());
+            return failure("The server could not process the request");
+        }
+    }
+
+    private Response login(Object payload) throws AuthenticationException {
+        authenticatedUser = null;
+        Request.Credentials credentials = requirePayload(payload, Request.Credentials.class);
+        User user = auctionManager.authenticateUser(credentials.getUsername(), credentials.getPassword());
+        if (!user.isActive()) {
+            throw new AuthenticationException("Tài khoản đã bị khóa hoặc chưa được kích hoạt.");
+        }
+
+        authenticatedUser = user;
+        return new Response(true, "Login successful", user);
+    }
+
+    private Response register(Object payload) {
+        User user = requirePayload(payload, User.class);
+        auctionManager.registerUser(user);
+        return new Response(true, "Registration successful", user.getUserId());
+    }
+
+    private Response createAuction(Object payload) throws AuthenticationException {
+        User user = requireAuthenticatedUser();
+        if (!(user instanceof Seller)) {
+            throw new AuthenticationException("Only a seller can create an auction");
+        }
+
+        Auction auction = requirePayload(payload, Auction.class);
+        auction.setSeller((Seller) user);
+        auctionManager.addAuction(auction);
+        return new Response(true, "Auction created", auction.getAuctionId());
+    }
+
+    private Response placeBid(Object payload)
+            throws AuthenticationException, InvalidBidException, AuctionClosedException {
+        User user = requireAuthenticatedUser();
+        if (!(user instanceof Bidder)) {
+            throw new AuthenticationException("Only a bidder can place a bid");
+        }
+
+        Request.BidSubmission submission = requirePayload(payload, Request.BidSubmission.class);
+        Bid bid = new Bid(UUID.randomUUID().toString(), (Bidder) user,
+                submission.getAmount(), System.currentTimeMillis());
+        auctionManager.processBid(submission.getAuctionId(), bid);
+        Auction auction = auctionManager.getAuctionById(submission.getAuctionId());
+        return new Response(true, "Bid placed successfully", auction.getCurrentPrice());
+    }
+
+    private User requireAuthenticatedUser() throws AuthenticationException {
+        if (authenticatedUser == null || !authenticatedUser.isActive()) {
+            throw new AuthenticationException("Please log in before performing this action");
+        }
+        return authenticatedUser;
+    }
+
+    private <T> T requirePayload(Object payload, Class<T> payloadType) {
+        if (!payloadType.isInstance(payload)) {
+            throw new IllegalArgumentException("Invalid payload for request; expected "
+                    + payloadType.getSimpleName());
+        }
+        return payloadType.cast(payload);
+    }
+
+    private Response failure(String message) {
+        String errorMessage = (message == null || message.trim().isEmpty())
+                ? "Request failed"
+                : message;
+        return new Response(false, errorMessage, null);
+    }
+}
