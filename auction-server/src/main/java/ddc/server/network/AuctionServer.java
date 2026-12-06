@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 public class AuctionServer {
     private static final int PORT = 8888;
@@ -18,6 +19,7 @@ public class AuctionServer {
     private final AuctionManager auctionManager;
     private final List<ClientHandler> activeClients = new CopyOnWriteArrayList<>();
     private volatile boolean running;
+    private volatile ServerSocket serverSocket;
 
     public AuctionServer() {
         this(AuctionManager.getInstance());
@@ -28,18 +30,55 @@ public class AuctionServer {
     }
 
     public void start() throws IOException {
+        if (running) return;
         running = true;
-        try (ServerSocket serverSocket = new ServerSocket(PORT)) {
+        try (ServerSocket listeningSocket = new ServerSocket(PORT)) {
+            serverSocket = listeningSocket;
             System.out.println("Auction server is listening on port " + PORT);
             while (running) {
-                Socket clientSocket = serverSocket.accept();
+                Socket clientSocket = listeningSocket.accept();
                 ClientHandler handler = new ClientHandler(clientSocket, auctionManager, this);
                 activeClients.add(handler);
-                clientExecutor.execute(handler);
+                try {
+                    clientExecutor.execute(handler);
+                } catch (java.util.concurrent.RejectedExecutionException exception) {
+                    activeClients.remove(handler);
+                    clientSocket.close();
+                    if (running) throw exception;
+                }
             }
+        } catch (IOException exception) {
+            if (running) throw exception;
         } finally {
             running = false;
-            clientExecutor.shutdown();
+            serverSocket = null;
+            shutdownExecutor();
+        }
+    }
+
+    public synchronized void shutdown() {
+        running = false;
+        ServerSocket listeningSocket = serverSocket;
+        if (listeningSocket != null) {
+            try {
+                listeningSocket.close();
+            } catch (IOException ignored) {
+            }
+        }
+        for (ClientHandler client : activeClients) client.closeConnection();
+        shutdownExecutor();
+    }
+
+    private void shutdownExecutor() {
+        clientExecutor.shutdown();
+        try {
+            if (!clientExecutor.awaitTermination(5, TimeUnit.SECONDS)) {
+                clientExecutor.shutdownNow();
+                clientExecutor.awaitTermination(5, TimeUnit.SECONDS);
+            }
+        } catch (InterruptedException exception) {
+            clientExecutor.shutdownNow();
+            Thread.currentThread().interrupt();
         }
     }
 

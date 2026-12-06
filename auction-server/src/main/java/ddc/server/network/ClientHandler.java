@@ -21,7 +21,6 @@ import java.net.Socket;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Handles serialized requests for one connected client. */
 public class ClientHandler implements Runnable, AuctionObserver {
     private final Socket clientSocket;
     private final AuctionManager auctionManager;
@@ -50,7 +49,6 @@ public class ClientHandler implements Runnable, AuctionObserver {
              ObjectOutputStream stream = new ObjectOutputStream(socket.getOutputStream())) {
             this.output = stream;
             auctionManager.attachObserver(this);
-            // Write the stream header before waiting for the client's ObjectInputStream.
             stream.flush();
             try (ObjectInputStream input = new ObjectInputStream(socket.getInputStream())) {
                 while (!socket.isClosed()) {
@@ -73,7 +71,6 @@ public class ClientHandler implements Runnable, AuctionObserver {
                         response = failure("Invalid request: expected a Request object");
                     }
 
-                    // Clear the object cache so repeated responses contain fresh state.
                     sendResponse(response);
                 }
             }
@@ -83,6 +80,10 @@ public class ClientHandler implements Runnable, AuctionObserver {
             auctionManager.detachObserver(this);
             output = null;
             if (server != null) server.removeClient(this);
+            try {
+                clientSocket.close();
+            } catch (IOException ignored) {
+            }
         }
     }
 
@@ -98,12 +99,17 @@ public class ClientHandler implements Runnable, AuctionObserver {
         }
     }
 
+    void closeConnection() {
+        try {
+            clientSocket.close();
+        } catch (IOException ignored) {
+        }
+    }
+
     @Override
     public void update(Auction auction, Bid newBid) {
         if (output == null || auction == null) return;
         if (newBid != null) {
-            // The bidder receives the normal request response with the new price.
-            // Other connected clients receive this asynchronous update.
             if (!processingRequest.get()) {
                 sendResponse(new Response(true, "Bid updated", auction,
                         Response.Type.PUSH_BID_UPDATE));
