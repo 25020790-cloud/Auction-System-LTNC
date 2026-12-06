@@ -287,7 +287,7 @@ public class AuctionManager {
         }
     }
 
-    private void persistState() {
+    public void persistState() {
         synchronized (persistenceLock) {
             try {
                 storageManager.saveAll(new ArrayList<>(users), new ArrayList<>(auctions.values()));
