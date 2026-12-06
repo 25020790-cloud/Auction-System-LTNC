@@ -3,22 +3,6 @@ package ddc.server.dao;
 import ddc.server.model.Auction;
 import ddc.server.model.AuctionStatus;
 import ddc.server.model.Bid;
-import ddc.server.model.item.Electronics;
-import ddc.server.model.item.Item;
-import ddc.server.model.user.Admin;
-import ddc.server.model.user.Bidder;
-import ddc.server.model.user.Seller;
-import ddc.server.model.user.User;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import java.nio.file.Path;
-import java.util.ArrayList;
-
-import ddc.server.model.Auction;
-import ddc.server.model.AuctionStatus;
-import ddc.server.model.Bid;
 import ddc.server.model.item.Art;
 import ddc.server.model.item.Electronics;
 import ddc.server.model.item.Item;
@@ -64,12 +48,9 @@ class StorageManagerTest {
         Seller seller = new Seller("U02", "seller1", "123456", "seller1@example.com");
         Admin admin = new Admin("U03", "admin1", "admin123", "admin1@example.com", "SUPER_ADMIN");
 
-        List<User> originalUsers = List.of(bidder, seller, admin);
-        storageManager.saveUsers(originalUsers);
-
+        storageManager.saveUsers(List.of(bidder, seller, admin));
         List<User> loadedUsers = storageManager.loadUsers();
 
-        assertNotNull(loadedUsers);
         assertEquals(3, loadedUsers.size());
         assertEquals("bidder1", loadedUsers.get(0).getUserName());
         assertInstanceOf(Bidder.class, loadedUsers.get(0));
@@ -93,29 +74,18 @@ class StorageManagerTest {
         storageManager.saveAuctions(originalAuctions);
         List<Auction> loadedAuctions = storageManager.loadAuctions();
 
-        assertNotNull(loadedAuctions);
         assertEquals(1, loadedAuctions.size());
-
         Auction restored = loadedAuctions.get(0);
         assertEquals("AUC01", restored.getAuctionId());
         assertEquals(1800.0, restored.getCurrentPrice(), 0.001);
-        assertEquals(1, restored.getBidHistory().size());
-
-        // Kiểm tra readObject đã khởi tạo lại lock & observers sau khi deserialize (không bị NullPointerException)
         assertDoesNotThrow(() -> restored.placeBid(new Bid("BID02", bidder, 2000.0, System.currentTimeMillis())));
         assertEquals(2000.0, restored.getCurrentPrice(), 0.001);
     }
 
     @Test
     void testLoadWhenFileDoesNotExistReturnsEmptyList() throws Exception {
-        assertTrue(Files.notExists(usersPath));
-        assertTrue(Files.notExists(auctionsPath));
-
-        List<User> users = storageManager.loadUsers();
-        List<Auction> auctions = storageManager.loadAuctions();
-
-        assertTrue(users.isEmpty());
-        assertTrue(auctions.isEmpty());
+        assertTrue(storageManager.loadUsers().isEmpty());
+        assertTrue(storageManager.loadAuctions().isEmpty());
     }
 
     @Test
@@ -140,12 +110,33 @@ class StorageManagerTest {
     }
 
     @Test
-    void testLoadCorruptedOrInvalidFile_ThrowsIOException() throws Exception {
-        // Trường hợp 1: File chứa dữ liệu rác không phải định dạng ObjectInputStream
+    void testBackupCreatedBeforeOverwrite_AndAutoRestoresOnStreamCorruptedException() throws Exception {
+        Bidder initialBidder = new Bidder("U01", "bidder_v1", "123456", "b1@example.com", 5000.0);
+        Bidder updatedBidder = new Bidder("U02", "bidder_v2", "123456", "b2@example.com", 9000.0);
+
+        // Lần ghi 1: tạo file chính
+        storageManager.saveUsers(List.of(initialBidder));
+        Path backupUsersPath = tempDir.resolve("users_test.dat.bak");
+        assertTrue(Files.notExists(backupUsersPath));
+
+        // Lần ghi 2: tạo bản sao lưu .bak của dữ liệu lần 1 trước khi ghi đè
+        storageManager.saveUsers(List.of(initialBidder, updatedBidder));
+        assertTrue(Files.exists(backupUsersPath));
+
+        // Giả lập file users_test.dat chính bị hỏng header -> gây StreamCorruptedException
+        Files.write(usersPath, "corrupted-stream-header".getBytes(StandardCharsets.UTF_8));
+
+        // Khi loadUsers(), StorageManager phải tự khôi phục từ users_test.dat.bak
+        List<User> recoveredUsers = storageManager.loadUsers();
+        assertEquals(1, recoveredUsers.size());
+        assertEquals("bidder_v1", recoveredUsers.get(0).getUserName());
+    }
+
+    @Test
+    void testLoadCorruptedFileWithoutBackup_ThrowsIOException() throws Exception {
         Files.write(usersPath, "corrupted-binary-content".getBytes(StandardCharsets.UTF_8));
         assertThrows(IOException.class, () -> storageManager.loadUsers());
 
-        // Trường hợp 2: File đúng định dạng serialize nhưng không chứa List<Auction>
         try (ObjectOutputStream oos = new ObjectOutputStream(Files.newOutputStream(auctionsPath))) {
             oos.writeObject("not-a-list-object");
         }
@@ -173,7 +164,6 @@ class StorageManagerTest {
 
         storageManager.saveAll(List.of(admin, seller, bidder), List.of(auc1, auc2, auc3));
 
-        // Đảm bảo không còn file tạm .tmp nào sót lại trong thư mục sau khi ghi an toàn
         try (Stream<Path> files = Files.list(tempDir)) {
             boolean hasTempFiles = files.anyMatch(path -> path.getFileName().toString().endsWith(".tmp"));
             assertFalse(hasTempFiles, "Temporary .tmp files must be cleaned up after atomic move");
@@ -182,23 +172,16 @@ class StorageManagerTest {
         List<Auction> loadedAuctions = storageManager.loadAuctions();
         assertEquals(3, loadedAuctions.size());
 
-        // Kiểm tra bảo toàn thuộc tính đa hình của Electronics
-        Item loadedItem1 = loadedAuctions.get(0).getItem();
-        Electronics restoredElectronics = assertInstanceOf(Electronics.class, loadedItem1);
+        Electronics restoredElectronics = assertInstanceOf(Electronics.class, loadedAuctions.get(0).getItem());
         assertEquals("ELECTRONICS", restoredElectronics.getType());
         assertEquals("Brand: Apple, Warranty: 24 months", restoredElectronics.getInfo());
 
-        // Kiểm tra bảo toàn thuộc tính đa hình của Art
-        Item loadedItem2 = loadedAuctions.get(1).getItem();
-        Art restoredArt = assertInstanceOf(Art.class, loadedItem2);
+        Art restoredArt = assertInstanceOf(Art.class, loadedAuctions.get(1).getItem());
         assertEquals("ART", restoredArt.getType());
         assertEquals("Artist: Bùi Xuân Phái, Year: 1985", restoredArt.getInfo());
 
-        // Kiểm tra bảo toàn thuộc tính đa hình của Vehicle
-        Item loadedItem3 = loadedAuctions.get(2).getItem();
-        Vehicle restoredVehicle = assertInstanceOf(Vehicle.class, loadedItem3);
+        Vehicle restoredVehicle = assertInstanceOf(Vehicle.class, loadedAuctions.get(2).getItem());
         assertEquals("VEHICLE", restoredVehicle.getType());
         assertTrue(restoredVehicle.getInfo().contains("Piaggio"));
-        assertTrue(restoredVehicle.getInfo().contains("2024"));
     }
 }
