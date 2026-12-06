@@ -50,6 +50,16 @@ class AuctionTest {
     }
 
     @Test
+    void testPlaceBid_NonFiniteAmount_ThrowsInvalidBidException() {
+        Auction auction = createRunningAuction();
+
+        assertThrows(InvalidBidException.class,
+                () -> auction.placeBid(createBid("nan-bid", "bidder-1", Double.NaN)));
+        assertThrows(InvalidBidException.class,
+                () -> auction.placeBid(createBid("infinite-bid", "bidder-2", Double.POSITIVE_INFINITY)));
+    }
+
+    @Test
     void testPlaceBid_ClosedAuction_ThrowsAuctionClosedException() {
         Auction auction = createRunningAuction();
         assertTrue(auction.setStatus(AuctionStatus.FINISHED));
@@ -150,7 +160,7 @@ class AuctionTest {
 
         assertEquals("admin-1", admin.getUserId());
         assertEquals("root", admin.getUserName());
-        assertEquals("secret", admin.getPassword());
+        assertTrue(admin.matchesPassword("secret"));
         assertEquals("admin@test.com", admin.getEmail());
         assertTrue(admin.isActive());
         assertEquals("ALL", admin.getPermission());
@@ -164,7 +174,7 @@ class AuctionTest {
 
         assertEquals("admin-2", admin.getUserId());
         assertEquals("superadmin", admin.getUserName());
-        assertEquals("new-secret", admin.getPassword());
+        assertTrue(admin.matchesPassword("new-secret"));
         assertEquals("super@test.com", admin.getEmail());
         assertFalse(admin.isActive());
         assertEquals("READ_ONLY", admin.getPermission());

@@ -96,7 +96,10 @@ public class AuctionManager {
         }
 
         for (User user : users) {
-            if (username.equals(user.getUserName()) && password.equals(user.getPassword())) {
+            if (username.equals(user.getUserName()) && user.matchesPassword(password)) {
+                if (!user.isActive()) {
+                    throw new AuthenticationException("Tài khoản đã bị khóa hoặc chưa được kích hoạt.");
+                }
                 return user;
             }
         }
@@ -105,13 +108,15 @@ public class AuctionManager {
     }
 
     /**
-     * Thêm hoặc cập nhật một phiên đấu giá theo auctionId.
+     * Thêm một phiên đấu giá mới theo auctionId.
      */
     public void addAuction(Auction auction) {
-        if (auction == null || auction.getAuctionId() == null) {
-            throw new IllegalArgumentException("Auction and auctionId cannot be null");
+        if (auction == null || isBlank(auction.getAuctionId())) {
+            throw new IllegalArgumentException("Auction and auctionId are required");
         }
-        auctions.put(auction.getAuctionId(), auction);
+        if (auctions.putIfAbsent(auction.getAuctionId(), auction) != null) {
+            throw new IllegalArgumentException("Auction ID is already registered");
+        }
         for (AuctionObserver observer : observers) auction.attach(observer);
         persistState();
     }

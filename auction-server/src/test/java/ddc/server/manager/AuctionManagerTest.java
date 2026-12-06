@@ -12,6 +12,7 @@ import ddc.server.model.user.User;
 import ddc.server.network.ClientHandler;
 import ddc.server.network.Request;
 import ddc.server.network.Response;
+import ddc.server.network.UserView;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -79,6 +80,18 @@ class AuctionManagerTest {
 
         assertThrows(AuthenticationException.class,
                 () -> manager.authenticateUser(user.getUserName(), "wrong-password"));
+    }
+
+    @Test
+    void testAuthenticateInactiveUser() {
+        String suffix = uniqueSuffix();
+        User user = new Bidder("inactive-user-" + suffix, "inactive-bidder-" + suffix,
+                "correct-password", "inactive-" + suffix + "@example.com", 1_000.0);
+        user.setActive(false);
+        manager.addUser(user);
+
+        assertThrows(AuthenticationException.class,
+                () -> manager.authenticateUser(user.getUserName(), "correct-password"));
     }
 
     @Test
@@ -158,6 +171,28 @@ class AuctionManagerTest {
                 System.currentTimeMillis())));
         manager.addAuction(auctionWithBid);
         assertThrows(IllegalStateException.class, () -> manager.deleteAuction(auctionWithBid.getAuctionId()));
+    }
+
+    @Test
+    void testAddAuctionRejectsDuplicateId() {
+        String suffix = uniqueSuffix();
+        Auction firstAuction = new Auction(
+                "duplicate-" + suffix,
+                new Electronics("first-item-" + suffix, "First laptop", "Test item",
+                        100.0, "TestBrand", 12),
+                new Seller("first-seller-" + suffix, "first-seller-" + suffix,
+                        "password", "first@example.com"));
+        Auction duplicateAuction = new Auction(
+                firstAuction.getAuctionId(),
+                new Electronics("second-item-" + suffix, "Second laptop", "Test item",
+                        200.0, "TestBrand", 12),
+                new Seller("second-seller-" + suffix, "second-seller-" + suffix,
+                        "password", "second@example.com"));
+
+        manager.addAuction(firstAuction);
+
+        assertThrows(IllegalArgumentException.class, () -> manager.addAuction(duplicateAuction));
+        assertSame(firstAuction, manager.getAuctionById(firstAuction.getAuctionId()));
     }
 
     @Test
@@ -252,7 +287,8 @@ class AuctionManagerTest {
                             new Request(Request.Action.LOGIN,
                                     new Request.Credentials(bidder.getUserName(), "password")));
                     assertTrue(successfulLogin.isSuccess());
-                    assertInstanceOf(Bidder.class, successfulLogin.getData());
+                    UserView userView = assertInstanceOf(UserView.class, successfulLogin.getData());
+                    assertEquals(bidder.getUserName(), userView.getUserName());
 
                     Response auctionsResponse = sendRequest(output, input,
                             new Request(Request.Action.GET_ALL_AUCTIONS, null));

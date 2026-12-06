@@ -13,6 +13,7 @@ import ddc.server.model.Auction;
 import ddc.server.model.AuctionStatus;
 import ddc.server.model.item.Electronics;
 import ddc.server.model.user.Bidder;
+import ddc.server.model.user.Admin;
 import ddc.server.model.user.Seller;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
@@ -89,6 +90,7 @@ class ClientHandlerTest {
     void testRegisterLoginCreateAuctionAndPlaceBidFlows() throws Exception {
         Seller seller = new Seller("seller-1", "seller_user", "pass123", "seller@test.com");
         Bidder bidder = new Bidder("bidder-1", "bidder_user", "pass123", "bidder@test.com", 5_000.0);
+        Admin admin = new Admin("admin-1", "admin_user", "pass123", "admin@test.com", "SUPER_ADMIN");
 
         runWithHandler((output, input) -> {
             // 1. Gửi đối tượng không phải Request
@@ -105,6 +107,10 @@ class ClientHandlerTest {
             Response invalidRegister = sendObject(output, input,
                     new Request(Request.Action.REGISTER, "wrong-payload"));
             assertFalse(invalidRegister.isSuccess());
+
+            Response adminRegister = sendObject(output, input,
+                    new Request(Request.Action.REGISTER, admin));
+            assertFalse(adminRegister.isSuccess());
 
             Response registerSeller = sendObject(output, input,
                     new Request(Request.Action.REGISTER, seller));
@@ -132,7 +138,8 @@ class ClientHandlerTest {
                     new Request(Request.Action.LOGIN,
                             new Request.Credentials("seller_user", "pass123")));
             assertTrue(sellerLogin.isSuccess());
-            assertInstanceOf(Seller.class, sellerLogin.getData());
+            UserView sellerView = assertInstanceOf(UserView.class, sellerLogin.getData());
+            assertEquals(seller.getUserName(), sellerView.getUserName());
 
             Response invalidAuctionPayload = sendObject(output, input,
                     new Request(Request.Action.CREATE_AUCTION, "not-an-auction"));
@@ -156,7 +163,8 @@ class ClientHandlerTest {
                     new Request(Request.Action.LOGIN,
                             new Request.Credentials("bidder_user", "pass123")));
             assertTrue(bidderLogin.isSuccess());
-            assertInstanceOf(Bidder.class, bidderLogin.getData());
+            UserView bidderView = assertInstanceOf(UserView.class, bidderLogin.getData());
+            assertEquals(bidder.getUserName(), bidderView.getUserName());
 
             // 8. Bidder thử tạo phiên đấu giá (phải bị từ chối)
             Response bidderCreateResp = sendObject(output, input,

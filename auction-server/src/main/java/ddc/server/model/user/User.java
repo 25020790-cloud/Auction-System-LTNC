@@ -1,19 +1,25 @@
 package ddc.server.model.user;
+
+import ddc.server.util.PasswordUtils;
+
 import java.io.Serializable;
 
 public abstract class User implements Serializable {
     private static final long serialVersionUID = 1L;
     protected String userId;
     protected String userName;
-    protected String password;
+    /** Raw password is transient and is never written to storage or network responses. */
+    protected transient String password;
+    private String passwordHash;
+    private String passwordSalt;
     protected String email;
     protected boolean active = true;
 
     public User(String userId, String userName, String password, String email) {
         this.userId = userId;
         this.userName = userName;
-        this.password = password;
         this.email = email;
+        setPassword(password);
     }
 
     // Các hàm Getters và Setters (Thể hiện tính Đóng gói - Encapsulation)
@@ -34,8 +40,20 @@ public abstract class User implements Serializable {
     public String getPassword() {
         return password;
     }
+
     public void setPassword(String password) {
+        if (password == null || password.isEmpty()) {
+            throw new IllegalArgumentException("Password is required");
+        }
+        this.passwordSalt = PasswordUtils.createSalt();
+        this.passwordHash = PasswordUtils.hash(password, passwordSalt);
+        // Kept only for compatibility with the existing model API. The field is transient,
+        // so it is not written to data files or sent through ObjectOutputStream.
         this.password = password;
+    }
+
+    public boolean matchesPassword(String password) {
+        return PasswordUtils.matches(password, passwordSalt, passwordHash);
     }
 
     public String getEmail() {

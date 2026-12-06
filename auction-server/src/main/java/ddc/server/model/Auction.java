@@ -34,6 +34,19 @@ public class Auction extends AuctionSubject  implements Serializable {
     }
 
     public Auction(String auctionId, Item item, Seller seller, long startTime, long endTime) {
+        if (auctionId == null || auctionId.trim().isEmpty()) {
+            throw new IllegalArgumentException("Auction ID is required");
+        }
+        if (item == null || seller == null) {
+            throw new IllegalArgumentException("Item and seller are required");
+        }
+        if (!Double.isFinite(item.getStartingPrice()) || item.getStartingPrice() <= 0) {
+            throw new IllegalArgumentException("Starting price must be a positive finite number");
+        }
+        if (startTime > endTime) {
+            throw new IllegalArgumentException("Start time cannot be after end time");
+        }
+
         this.auctionId = auctionId;
         this.item = item;
         this.seller = seller;
@@ -68,6 +81,10 @@ public class Auction extends AuctionSubject  implements Serializable {
 
             if (newBid == null || newBid.getBidder() == null || !newBid.getBidder().isActive()) {
                 throw new InvalidBidException("Bid không hợp lệ hoặc người đấu giá không hoạt động.");
+            }
+
+            if (!Double.isFinite(newBid.getAmount()) || newBid.getAmount() <= 0) {
+                throw new InvalidBidException("Bid amount must be a positive finite number.");
             }
 
             if (newBid.getAmount() <= currentPrice) {
@@ -154,6 +171,9 @@ public class Auction extends AuctionSubject  implements Serializable {
     }
 
     public void setCurrentPrice(double currentPrice) {
+        if (!Double.isFinite(currentPrice) || currentPrice <= 0) {
+            throw new IllegalArgumentException("Current price must be a positive finite number");
+        }
         lock.lock();
         try {
             this.currentPrice = currentPrice;

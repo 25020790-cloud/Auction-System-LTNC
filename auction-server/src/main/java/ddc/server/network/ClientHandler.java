@@ -6,6 +6,7 @@ import ddc.server.exception.InvalidBidException;
 import ddc.server.manager.AuctionManager;
 import ddc.server.model.Auction;
 import ddc.server.model.Bid;
+import ddc.server.model.user.Admin;
 import ddc.server.model.user.Bidder;
 import ddc.server.model.user.Seller;
 import ddc.server.model.user.User;
@@ -152,11 +153,17 @@ public class ClientHandler implements Runnable, AuctionObserver {
         }
 
         authenticatedUser = user;
-        return new Response(true, "Login successful", user);
+        return new Response(true, "Login successful", UserView.from(user));
     }
 
     private Response register(Object payload) {
         User user = requirePayload(payload, User.class);
+        if (user instanceof Admin) {
+            throw new IllegalArgumentException("Admin accounts cannot be registered from the client");
+        }
+        if (!(user instanceof Bidder) && !(user instanceof Seller)) {
+            throw new IllegalArgumentException("Only bidder or seller accounts can be registered");
+        }
         auctionManager.registerUser(user);
         return new Response(true, "Registration successful", user.getUserId());
     }

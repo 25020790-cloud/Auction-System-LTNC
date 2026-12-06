@@ -72,6 +72,8 @@ class StorageManagerTest {
         assertNotNull(loadedUsers);
         assertEquals(3, loadedUsers.size());
         assertEquals("bidder1", loadedUsers.get(0).getUserName());
+        assertNull(loadedUsers.get(0).getPassword(),
+                "Raw passwords must not be restored from the data file");
         assertInstanceOf(Bidder.class, loadedUsers.get(0));
         assertInstanceOf(Seller.class, loadedUsers.get(1));
         assertInstanceOf(Admin.class, loadedUsers.get(2));
