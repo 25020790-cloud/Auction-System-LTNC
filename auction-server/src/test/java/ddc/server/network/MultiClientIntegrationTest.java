@@ -1,0 +1,396 @@
+package ddc.server.network;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import ddc.server.dao.StorageManager;
+import ddc.server.manager.AuctionManager;
+import ddc.server.model.Auction;
+import ddc.server.model.AuctionStatus;
+import ddc.server.model.Bid;
+import ddc.server.model.item.Electronics;
+import ddc.server.model.user.Bidder;
+import ddc.server.model.user.Seller;
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.net.InetAddress;
+import java.net.Socket;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Integration tests spawning a real {@link AuctionServer} and multiple concurrent TCP clients.
+ */
+class MultiClientIntegrationTest {
+
+    private static final int SERVER_PORT = 8888;
+    private static final double STARTING_PRICE = 100.0;
+
+    @TempDir
+    Path tempDir;
+
+    private AuctionManager manager;
+    private AuctionServer server;
+    private ExecutorService serverExecutor;
+    private Future<?> serverFuture;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        StorageManager storageManager = new StorageManager(
+                tempDir.resolve("integration-users.dat").toString(),
+                tempDir.resolve("integration-auctions.dat").toString());
+        Constructor<AuctionManager> constructor =
+                AuctionManager.class.getDeclaredConstructor(StorageManager.class);
+        constructor.setAccessible(true);
+        manager = constructor.newInstance(storageManager);
+
+        server = new AuctionServer(manager);
+        serverExecutor = Executors.newSingleThreadExecutor();
+        serverFuture = serverExecutor.submit(() -> {
+            server.start();
+            return null;
+        });
+        waitUntilServerReady();
+    }
+
+    @AfterEach
+    void tearDown() throws Exception {
+        stopServer();
+        manager.stopStatusChecker();
+        awaitExecutorShutdown(manager, 2);
+    }
+
+    @Test
+    void testConcurrentBiddingAcrossMultipleClientsMaintainsDataIntegrity() throws Exception {
+        int bidderCount = 8;
+        String auctionId = "auc-multi-1";
+        double expectedMaxPrice = STARTING_PRICE + bidderCount * 10.0;
+
+        try (TestClient sellerClient = new TestClient()) {
+            Seller seller = new Seller("seller-e2e", "seller_e2e", "pass123", "seller@e2e.com");
+            assertTrue(sellerClient.sendAndWaitForReply(
+                    new Request(Request.Action.REGISTER, seller)).isSuccess());
+            assertTrue(sellerClient.sendAndWaitForReply(
+                    new Request(Request.Action.LOGIN,
+                            new Request.Credentials("seller_e2e", "pass123"))).isSuccess());
+
+            Auction auction = new Auction(
+                    auctionId,
+                    new Electronics("item-e2e", "Gaming Laptop", "RTX GPU",
+                            STARTING_PRICE, "Asus", 24),
+                    seller);
+            auction.setStatus(AuctionStatus.RUNNING);
+            Response createResp = sellerClient.sendAndWaitForReply(
+                    new Request(Request.Action.CREATE_AUCTION, auction));
+            assertTrue(createResp.isSuccess());
+            assertEquals(auctionId, createResp.getData());
+
+            List<TestClient> bidderClients = new ArrayList<>();
+            ExecutorService bidPool = Executors.newFixedThreadPool(bidderCount);
+            CountDownLatch ready = new CountDownLatch(bidderCount);
+            CountDownLatch start = new CountDownLatch(1);
+
+            try {
+                for (int i = 0; i < bidderCount; i++) {
+                    String username = "bidder_e2e_" + (i + 1);
+                    Bidder bidder = new Bidder(
+                            "bidder-id-" + (i + 1), username, "pass123",
+                            username + "@e2e.com", 5_000.0);
+                    TestClient client = new TestClient();
+                    bidderClients.add(client);
+
+                    assertTrue(client.sendAndWaitForReply(
+                            new Request(Request.Action.REGISTER, bidder)).isSuccess());
+                    assertTrue(client.sendAndWaitForReply(
+                            new Request(Request.Action.LOGIN,
+                                    new Request.Credentials(username, "pass123"))).isSuccess());
+                }
+
+                List<Future<Boolean>> futures = new ArrayList<>();
+                for (int i = 0; i < bidderCount; i++) {
+                    TestClient client = bidderClients.get(i);
+                    double bidAmount = STARTING_PRICE + (i + 1) * 10.0;
+                    futures.add(bidPool.submit(() -> {
+                        ready.countDown();
+                        start.await();
+                        Response reply = client.sendAndWaitForReply(
+                                new Request(Request.Action.PLACE_BID,
+                                        new Request.BidSubmission(auctionId, bidAmount)));
+                        return reply.isSuccess();
+                    }));
+                }
+
+                assertTrue(ready.await(5, TimeUnit.SECONDS),
+                        "All simulated clients must be ready before bidding");
+                start.countDown();
+
+                int acceptedCount = 0;
+                for (Future<Boolean> future : futures) {
+                    if (future.get(5, TimeUnit.SECONDS)) {
+                        acceptedCount++;
+                    }
+                }
+
+                assertTrue(acceptedCount >= 1, "At least one concurrent bid must succeed");
+
+                Auction serverAuction = manager.getAuctionById(auctionId);
+                assertNotNull(serverAuction);
+                assertEquals(expectedMaxPrice, serverAuction.getCurrentPrice());
+
+                List<Bid> history = serverAuction.getBidHistory();
+                assertEquals(acceptedCount, history.size());
+                double previous = STARTING_PRICE;
+                for (Bid bid : history) {
+                    assertTrue(bid.getAmount() > previous,
+                            "Bid history must remain strictly increasing");
+                    previous = bid.getAmount();
+                }
+                assertEquals(expectedMaxPrice, previous);
+
+                // Verify connected Seller receives real-time PUSH_BID_UPDATE up to the max price.
+                Auction pushedAuction = sellerClient.waitForBidPushWithPrice(expectedMaxPrice);
+                assertEquals(auctionId, pushedAuction.getAuctionId());
+                assertEquals(expectedMaxPrice, pushedAuction.getCurrentPrice());
+
+                // Verify a Bidder querying GET_ALL_AUCTIONS sees consistent final state.
+                Response listResp = bidderClients.get(0).sendAndWaitForReply(
+                        new Request(Request.Action.GET_ALL_AUCTIONS, null));
+                assertTrue(listResp.isSuccess());
+                List<?> auctions = assertInstanceOf(List.class, listResp.getData());
+                assertEquals(1, auctions.size());
+                Auction fetched = assertInstanceOf(Auction.class, auctions.get(0));
+                assertEquals(expectedMaxPrice, fetched.getCurrentPrice());
+            } finally {
+                start.countDown();
+                bidPool.shutdownNow();
+                bidPool.awaitTermination(5, TimeUnit.SECONDS);
+                for (TestClient client : bidderClients) {
+                    client.close();
+                }
+            }
+        }
+    }
+
+    @Test
+    void testAbruptClientDisconnectDoesNotBreakOtherClients() throws Exception {
+        String auctionId = "auc-disconnect-1";
+
+        try (TestClient sellerClient = new TestClient();
+             TestClient bidderB = new TestClient()) {
+            Seller seller = new Seller("s-dc", "seller_dc", "pass123", "sdc@e2e.com");
+            Bidder b1 = new Bidder("b-dc-1", "bidder_dc_1", "pass123", "b1@e2e.com", 2_000.0);
+            Bidder b2 = new Bidder("b-dc-2", "bidder_dc_2", "pass123", "b2@e2e.com", 2_000.0);
+
+            assertTrue(sellerClient.sendAndWaitForReply(
+                    new Request(Request.Action.REGISTER, seller)).isSuccess());
+            assertTrue(sellerClient.sendAndWaitForReply(
+                    new Request(Request.Action.LOGIN,
+                            new Request.Credentials("seller_dc", "pass123"))).isSuccess());
+
+            Auction auction = new Auction(
+                    auctionId,
+                    new Electronics("item-dc", "Headphones", "Noise cancelling",
+                            STARTING_PRICE, "Sony", 12),
+                    seller);
+            auction.setStatus(AuctionStatus.RUNNING);
+            assertTrue(sellerClient.sendAndWaitForReply(
+                    new Request(Request.Action.CREATE_AUCTION, auction)).isSuccess());
+
+            TestClient bidderA = new TestClient();
+            assertTrue(bidderA.sendAndWaitForReply(
+                    new Request(Request.Action.REGISTER, b1)).isSuccess());
+            assertTrue(bidderA.sendAndWaitForReply(
+                    new Request(Request.Action.LOGIN,
+                            new Request.Credentials("bidder_dc_1", "pass123"))).isSuccess());
+
+            assertTrue(bidderB.sendAndWaitForReply(
+                    new Request(Request.Action.REGISTER, b2)).isSuccess());
+            assertTrue(bidderB.sendAndWaitForReply(
+                    new Request(Request.Action.LOGIN,
+                            new Request.Credentials("bidder_dc_2", "pass123"))).isSuccess());
+
+            Response firstBid = bidderA.sendAndWaitForReply(
+                    new Request(Request.Action.PLACE_BID,
+                            new Request.BidSubmission(auctionId, 150.0)));
+            assertTrue(firstBid.isSuccess());
+
+            // Simulate abrupt window close on Bidder A without logout.
+            bidderA.abruptClose();
+
+            // Bidder B submits an invalid low bid (rejected) then a valid higher bid (accepted).
+            Response lowBid = bidderB.sendAndWaitForReply(
+                    new Request(Request.Action.PLACE_BID,
+                            new Request.BidSubmission(auctionId, 120.0)));
+            assertFalse(lowBid.isSuccess());
+
+            Response secondBid = bidderB.sendAndWaitForReply(
+                    new Request(Request.Action.PLACE_BID,
+                            new Request.BidSubmission(auctionId, 250.0)));
+            assertTrue(secondBid.isSuccess());
+            assertEquals(250.0, (Double) secondBid.getData());
+
+            Auction pushedToSeller = sellerClient.waitForBidPushWithPrice(250.0);
+            assertEquals(250.0, pushedToSeller.getCurrentPrice());
+        }
+    }
+
+    @Test
+    void testBroadcastIgnoresNullAndReplyEventsAndDeliversPushEvents() throws Exception {
+        try (TestClient client = new TestClient()) {
+            server.broadcast(null);
+            server.broadcast(new Response(true, "Reply ignored", null, Response.Type.REPLY));
+
+            Response push = new Response(
+                    true, "Manual close push", "closed", Response.Type.PUSH_AUCTION_CLOSED);
+            server.broadcast(push);
+
+            Response received = client.readNextResponse();
+            assertTrue(received.isSuccess());
+            assertEquals(Response.Type.PUSH_AUCTION_CLOSED, received.getType());
+            assertEquals("closed", received.getData());
+        }
+    }
+
+    private void waitUntilServerReady() throws Exception {
+        for (int attempt = 0; attempt < 40; attempt++) {
+            try (Socket probe = new Socket(InetAddress.getLoopbackAddress(), SERVER_PORT);
+                 ObjectOutputStream out = new ObjectOutputStream(probe.getOutputStream())) {
+                out.flush();
+                try (ObjectInputStream ignored = new ObjectInputStream(probe.getInputStream())) {
+                    return;
+                }
+            } catch (IOException ignored) {
+                Thread.sleep(50);
+            }
+        }
+        throw new IllegalStateException("AuctionServer failed to bind port " + SERVER_PORT);
+    }
+
+    private void stopServer() throws Exception {
+        Field runningField = AuctionServer.class.getDeclaredField("running");
+        runningField.setAccessible(true);
+        runningField.setBoolean(server, false);
+
+        try (Socket wakeUp = new Socket(InetAddress.getLoopbackAddress(), SERVER_PORT);
+             ObjectOutputStream out = new ObjectOutputStream(wakeUp.getOutputStream())) {
+            out.flush();
+            try (ObjectInputStream ignored = new ObjectInputStream(wakeUp.getInputStream())) {
+                // Closing cleanly after handshake lets wake-up ClientHandler exit on EOF.
+            }
+        } catch (IOException ignored) {
+            // Server socket may already be closed.
+        }
+
+        if (serverFuture != null) {
+            serverFuture.get(5, TimeUnit.SECONDS);
+        }
+        if (serverExecutor != null) {
+            serverExecutor.shutdownNow();
+            serverExecutor.awaitTermination(5, TimeUnit.SECONDS);
+        }
+
+        Field clientExecutorField = AuctionServer.class.getDeclaredField("clientExecutor");
+        clientExecutorField.setAccessible(true);
+        ExecutorService clientExecutor = (ExecutorService) clientExecutorField.get(server);
+        clientExecutor.awaitTermination(5, TimeUnit.SECONDS);
+    }
+
+    private void awaitExecutorShutdown(Object target, int depth) throws Exception {
+        if (target == null || depth < 0) {
+            return;
+        }
+        for (Field field : target.getClass().getDeclaredFields()) {
+            field.setAccessible(true);
+            Object value = field.get(target);
+            if (value instanceof ExecutorService) {
+                ((ExecutorService) value).awaitTermination(2, TimeUnit.SECONDS);
+            } else if (depth > 0 && value != null
+                    && value.getClass().getName().startsWith("ddc.server.")) {
+                awaitExecutorShutdown(value, depth - 1);
+            }
+        }
+    }
+
+    private static final class TestClient implements AutoCloseable {
+        private final Socket socket;
+        private final ObjectOutputStream output;
+        private final ObjectInputStream input;
+        private final List<Response> bufferedPushEvents = new ArrayList<>();
+
+        private TestClient() throws IOException {
+            this.socket = new Socket(InetAddress.getLoopbackAddress(), SERVER_PORT);
+            this.socket.setSoTimeout(5_000);
+            this.output = new ObjectOutputStream(socket.getOutputStream());
+            this.output.flush();
+            this.input = new ObjectInputStream(socket.getInputStream());
+        }
+
+        private Response sendAndWaitForReply(Request request)
+                throws IOException, ClassNotFoundException {
+            output.reset();
+            output.writeObject(request);
+            output.flush();
+
+            while (true) {
+                Response response = (Response) input.readObject();
+                if (response.getType() == null || response.getType() == Response.Type.REPLY) {
+                    return response;
+                }
+                bufferedPushEvents.add(response);
+            }
+        }
+
+        private Auction waitForBidPushWithPrice(double expectedPrice)
+                throws IOException, ClassNotFoundException {
+            for (Response buffered : bufferedPushEvents) {
+                if (buffered.getType() == Response.Type.PUSH_BID_UPDATE
+                        && buffered.getData() instanceof Auction) {
+                    Auction auction = (Auction) buffered.getData();
+                    if (Double.compare(auction.getCurrentPrice(), expectedPrice) == 0) {
+                        return auction;
+                    }
+                }
+            }
+
+            while (true) {
+                Response event = (Response) input.readObject();
+                if (event.getType() == Response.Type.PUSH_BID_UPDATE
+                        && event.getData() instanceof Auction) {
+                    Auction auction = (Auction) event.getData();
+                    if (Double.compare(auction.getCurrentPrice(), expectedPrice) == 0) {
+                        return auction;
+                    }
+                }
+            }
+        }
+
+        private Response readNextResponse() throws IOException, ClassNotFoundException {
+            return (Response) input.readObject();
+        }
+
+        private void abruptClose() throws IOException {
+            socket.close();
+        }
+
+        @Override
+        public void close() throws IOException {
+            socket.close();
+        }
+    }
+}

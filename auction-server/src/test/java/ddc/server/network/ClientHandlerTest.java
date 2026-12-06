@@ -12,12 +12,13 @@ import ddc.server.manager.AuctionManager;
 import ddc.server.model.Auction;
 import ddc.server.model.AuctionStatus;
 import ddc.server.model.item.Electronics;
-import ddc.server.model.user.Bidder;
 import ddc.server.model.user.Admin;
+import ddc.server.model.user.Bidder;
 import ddc.server.model.user.Seller;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -51,8 +52,9 @@ class ClientHandlerTest {
     }
 
     @AfterEach
-    void tearDown() {
+    void tearDown() throws Exception {
         manager.stopStatusChecker();
+        awaitExecutorShutdown(manager, 2);
     }
 
     @Test
@@ -271,6 +273,22 @@ class ClientHandlerTest {
         output.writeObject(payload);
         output.flush();
         return (Response) input.readObject();
+    }
+
+    private void awaitExecutorShutdown(Object target, int depth) throws Exception {
+        if (target == null || depth < 0) {
+            return;
+        }
+        for (Field field : target.getClass().getDeclaredFields()) {
+            field.setAccessible(true);
+            Object value = field.get(target);
+            if (value instanceof ExecutorService) {
+                ((ExecutorService) value).awaitTermination(2, TimeUnit.SECONDS);
+            } else if (depth > 0 && value != null
+                    && value.getClass().getName().startsWith("ddc.server.")) {
+                awaitExecutorShutdown(value, depth - 1);
+            }
+        }
     }
 
     @FunctionalInterface
