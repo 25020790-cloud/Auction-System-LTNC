@@ -21,6 +21,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.net.InetAddress;
 import java.net.Socket;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,6 +46,8 @@ class MultiClientIntegrationTest {
     @TempDir
     Path tempDir;
 
+    private Path usersFile;
+    private Path auctionsFile;
     private AuctionManager manager;
     private AuctionServer server;
     private ExecutorService serverExecutor;
@@ -52,28 +55,14 @@ class MultiClientIntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        StorageManager storageManager = new StorageManager(
-                tempDir.resolve("integration-users.dat").toString(),
-                tempDir.resolve("integration-auctions.dat").toString());
-        Constructor<AuctionManager> constructor =
-                AuctionManager.class.getDeclaredConstructor(StorageManager.class);
-        constructor.setAccessible(true);
-        manager = constructor.newInstance(storageManager);
-
-        server = new AuctionServer(manager);
-        serverExecutor = Executors.newSingleThreadExecutor();
-        serverFuture = serverExecutor.submit(() -> {
-            server.start();
-            return null;
-        });
-        waitUntilServerReady();
+        usersFile = tempDir.resolve("integration-users.dat");
+        auctionsFile = tempDir.resolve("integration-auctions.dat");
+        startServerInstance();
     }
 
     @AfterEach
     void tearDown() throws Exception {
-        stopServer();
-        manager.stopStatusChecker();
-        awaitExecutorShutdown(manager, 2);
+        stopServerAndManager();
     }
 
     @Test
@@ -267,8 +256,188 @@ class MultiClientIntegrationTest {
         }
     }
 
+    @Test
+    void testGracefulShutdownPersistsUsersAndAuctionsAcrossServerRestart() throws Exception {
+        String auctionId = "auc-persist-1";
+
+        try (TestClient sellerClient = new TestClient();
+             TestClient bidderClient = new TestClient()) {
+            Seller seller = new Seller("s-ps", "seller_ps", "pass123", "sps@e2e.com");
+            Bidder bidder = new Bidder("b-ps", "bidder_ps", "pass123", "bps@e2e.com", 3_000.0);
+
+            assertTrue(sellerClient.sendAndWaitForReply(
+                    new Request(Request.Action.REGISTER, seller)).isSuccess());
+            assertTrue(sellerClient.sendAndWaitForReply(
+                    new Request(Request.Action.LOGIN,
+                            new Request.Credentials("seller_ps", "pass123"))).isSuccess());
+
+            Auction auction = new Auction(
+                    auctionId,
+                    new Electronics("item-ps", "Mechanical Keyboard", "Hot-swap",
+                            STARTING_PRICE, "Keychron", 12),
+                    seller);
+            auction.setStatus(AuctionStatus.RUNNING);
+            assertTrue(sellerClient.sendAndWaitForReply(
+                    new Request(Request.Action.CREATE_AUCTION, auction)).isSuccess());
+
+            assertTrue(bidderClient.sendAndWaitForReply(
+                    new Request(Request.Action.REGISTER, bidder)).isSuccess());
+            assertTrue(bidderClient.sendAndWaitForReply(
+                    new Request(Request.Action.LOGIN,
+                            new Request.Credentials("bidder_ps", "pass123"))).isSuccess());
+
+            Response bidResp = bidderClient.sendAndWaitForReply(
+                    new Request(Request.Action.PLACE_BID,
+                            new Request.BidSubmission(auctionId, 220.0)));
+            assertTrue(bidResp.isSuccess());
+            assertEquals(220.0, (Double) bidResp.getData());
+        }
+
+        // Trigger graceful shutdown hook flow and restart a fresh Server on the same data files.
+        stopServerAndManager();
+        assertTrue(Files.exists(usersFile) && Files.size(usersFile) > 0);
+        assertTrue(Files.exists(auctionsFile) && Files.size(auctionsFile) > 0);
+
+        startServerInstance();
+
+        try (TestClient returningBidder = new TestClient()) {
+            Response loginResp = returningBidder.sendAndWaitForReply(
+                    new Request(Request.Action.LOGIN,
+                            new Request.Credentials("bidder_ps", "pass123")));
+            assertTrue(loginResp.isSuccess(), "Persisted user must log in after server restart");
+
+            Response listResp = returningBidder.sendAndWaitForReply(
+                    new Request(Request.Action.GET_ALL_AUCTIONS, null));
+            assertTrue(listResp.isSuccess());
+            List<?> auctions = assertInstanceOf(List.class, listResp.getData());
+            assertEquals(1, auctions.size());
+            Auction restored = assertInstanceOf(Auction.class, auctions.get(0));
+            assertEquals(auctionId, restored.getAuctionId());
+            assertEquals(220.0, restored.getCurrentPrice());
+            assertEquals(1, restored.getBidHistory().size());
+        }
+    }
+
+    @Test
+    void testCorruptedAuctionFileRecoversFromBackupOnServerRestart() throws Exception {
+        String auctionId = "auc-backup-1";
+
+        try (TestClient sellerClient = new TestClient();
+             TestClient bidderClient = new TestClient()) {
+            Seller seller = new Seller("s-bak", "seller_bak", "pass123", "sbak@e2e.com");
+            Bidder bidder = new Bidder("b-bak", "bidder_bak", "pass123", "bbak@e2e.com", 3_000.0);
+
+            assertTrue(sellerClient.sendAndWaitForReply(
+                    new Request(Request.Action.REGISTER, seller)).isSuccess());
+            assertTrue(sellerClient.sendAndWaitForReply(
+                    new Request(Request.Action.LOGIN,
+                            new Request.Credentials("seller_bak", "pass123"))).isSuccess());
+
+            Auction auction = new Auction(
+                    auctionId,
+                    new Electronics("item-bak", "Studio Monitor", "4K IPS",
+                            STARTING_PRICE, "Dell", 36),
+                    seller);
+            auction.setStatus(AuctionStatus.RUNNING);
+            assertTrue(sellerClient.sendAndWaitForReply(
+                    new Request(Request.Action.CREATE_AUCTION, auction)).isSuccess());
+
+            assertTrue(bidderClient.sendAndWaitForReply(
+                    new Request(Request.Action.REGISTER, bidder)).isSuccess());
+            assertTrue(bidderClient.sendAndWaitForReply(
+                    new Request(Request.Action.LOGIN,
+                            new Request.Credentials("bidder_bak", "pass123"))).isSuccess());
+
+            Response bidResp = bidderClient.sendAndWaitForReply(
+                    new Request(Request.Action.PLACE_BID,
+                            new Request.BidSubmission(auctionId, 310.0)));
+            assertTrue(bidResp.isSuccess());
+            assertEquals(310.0, (Double) bidResp.getData());
+        }
+
+        // Persist latest state before graceful shutdown so .bak captures the 310.0 snapshot.
+        manager.persistState();
+        stopServerAndManager();
+
+        Path auctionsBackup = auctionsFile.resolveSibling(auctionsFile.getFileName() + ".bak");
+        assertTrue(Files.exists(auctionsBackup) && Files.size(auctionsBackup) > 0,
+                "Backup .bak file must be created before overwriting primary .dat file");
+
+        // Corrupt primary auctions.dat to trigger automatic recovery from auctions.dat.bak.
+        Files.write(auctionsFile, new byte[] {0x01, 0x02, 0x03, 0x04, 0x05});
+
+        startServerInstance();
+
+        try (TestClient client = new TestClient()) {
+            Response loginResp = client.sendAndWaitForReply(
+                    new Request(Request.Action.LOGIN,
+                            new Request.Credentials("bidder_bak", "pass123")));
+            assertTrue(loginResp.isSuccess());
+
+            Response listResp = client.sendAndWaitForReply(
+                    new Request(Request.Action.GET_ALL_AUCTIONS, null));
+            assertTrue(listResp.isSuccess());
+            List<?> auctions = assertInstanceOf(List.class, listResp.getData());
+            assertEquals(1, auctions.size());
+            Auction recovered = assertInstanceOf(Auction.class, auctions.get(0));
+            assertEquals(auctionId, recovered.getAuctionId());
+            assertEquals(310.0, recovered.getCurrentPrice());
+            assertEquals(1, recovered.getBidHistory().size());
+        }
+    }
+
+    private void startServerInstance() throws Exception {
+        StorageManager storageManager = new StorageManager(
+                usersFile.toString(),
+                auctionsFile.toString());
+        Constructor<AuctionManager> constructor =
+                AuctionManager.class.getDeclaredConstructor(StorageManager.class);
+        constructor.setAccessible(true);
+        manager = constructor.newInstance(storageManager);
+
+        server = new AuctionServer(manager);
+        serverExecutor = Executors.newSingleThreadExecutor();
+        serverFuture = serverExecutor.submit(() -> {
+            server.start();
+            return null;
+        });
+        waitUntilServerReady();
+    }
+
+    private void stopServerAndManager() throws Exception {
+        AuctionServer currentServer = server;
+        server = null;
+
+        if (currentServer != null) {
+            currentServer.performGracefulShutdown();
+        }
+        if (serverFuture != null) {
+            serverFuture.get(5, TimeUnit.SECONDS);
+            serverFuture = null;
+        }
+        if (serverExecutor != null) {
+            serverExecutor.shutdownNow();
+            serverExecutor.awaitTermination(5, TimeUnit.SECONDS);
+            serverExecutor = null;
+        }
+        if (currentServer != null) {
+            Field clientExecutorField = AuctionServer.class.getDeclaredField("clientExecutor");
+            clientExecutorField.setAccessible(true);
+            ExecutorService clientExecutor = (ExecutorService) clientExecutorField.get(currentServer);
+            clientExecutor.awaitTermination(5, TimeUnit.SECONDS);
+        }
+        if (manager != null) {
+            manager.stopStatusChecker();
+            awaitExecutorShutdown(manager, 2);
+            manager = null;
+        }
+    }
+
     private void waitUntilServerReady() throws Exception {
         for (int attempt = 0; attempt < 40; attempt++) {
+            if (serverFuture != null && serverFuture.isDone()) {
+                serverFuture.get();
+            }
             try (Socket probe = new Socket(InetAddress.getLoopbackAddress(), SERVER_PORT);
                  ObjectOutputStream out = new ObjectOutputStream(probe.getOutputStream())) {
                 out.flush();
@@ -280,35 +449,6 @@ class MultiClientIntegrationTest {
             }
         }
         throw new IllegalStateException("AuctionServer failed to bind port " + SERVER_PORT);
-    }
-
-    private void stopServer() throws Exception {
-        Field runningField = AuctionServer.class.getDeclaredField("running");
-        runningField.setAccessible(true);
-        runningField.setBoolean(server, false);
-
-        try (Socket wakeUp = new Socket(InetAddress.getLoopbackAddress(), SERVER_PORT);
-             ObjectOutputStream out = new ObjectOutputStream(wakeUp.getOutputStream())) {
-            out.flush();
-            try (ObjectInputStream ignored = new ObjectInputStream(wakeUp.getInputStream())) {
-                // Closing cleanly after handshake lets wake-up ClientHandler exit on EOF.
-            }
-        } catch (IOException ignored) {
-            // Server socket may already be closed.
-        }
-
-        if (serverFuture != null) {
-            serverFuture.get(5, TimeUnit.SECONDS);
-        }
-        if (serverExecutor != null) {
-            serverExecutor.shutdownNow();
-            serverExecutor.awaitTermination(5, TimeUnit.SECONDS);
-        }
-
-        Field clientExecutorField = AuctionServer.class.getDeclaredField("clientExecutor");
-        clientExecutorField.setAccessible(true);
-        ExecutorService clientExecutor = (ExecutorService) clientExecutorField.get(server);
-        clientExecutor.awaitTermination(5, TimeUnit.SECONDS);
     }
 
     private void awaitExecutorShutdown(Object target, int depth) throws Exception {
