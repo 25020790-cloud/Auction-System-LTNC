@@ -159,6 +159,11 @@ class ClientHandlerTest {
                             new Request.BidSubmission("auc-1", 1_200.0)));
             assertFalse(sellerBidResp.isSuccess());
             assertTrue(sellerBidResp.getMessage().contains("Only a bidder"));
+            Response sellerAutoBidResp = sendObject(output, input,
+                    new Request(Request.Action.REGISTER_AUTO_BID,
+                            new Request.AutoBidSubmission("auc-1", 1_500.0, 50.0)));
+            assertFalse(sellerAutoBidResp.isSuccess());
+            assertTrue(sellerAutoBidResp.getMessage().contains("Only a bidder"));
 
             // 7. Chuyển sang LOGIN với tư cách Bidder
             Response bidderLogin = sendObject(output, input,
@@ -196,6 +201,18 @@ class ClientHandlerTest {
                             new Request.BidSubmission("auc-1", 1_250.0)));
             assertTrue(validBidResp.isSuccess());
             assertEquals(1_250.0, (Double) validBidResp.getData());
+
+            Response invalidAutoBidPayload = sendObject(output, input,
+                    new Request(Request.Action.REGISTER_AUTO_BID, "not-an-auto-bid"));
+            assertFalse(invalidAutoBidPayload.isSuccess());
+
+            Response autoBidResp = sendObject(output, input,
+                    new Request(Request.Action.REGISTER_AUTO_BID,
+                            new Request.AutoBidSubmission("auc-1", 1_500.0, 50.0)));
+            assertTrue(autoBidResp.isSuccess());
+            assertEquals(0, ((Number) autoBidResp.getData()).intValue());
+            assertEquals(1, manager.getAuctionById("auc-1").getAutoBidConfigs().size());
+            assertEquals(1_250.0, manager.getAuctionById("auc-1").getCurrentPrice());
         });
     }
 
