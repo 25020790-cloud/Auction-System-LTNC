@@ -8,6 +8,7 @@ import ddc.server.observer.AuctionSubject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
 import java.io.IOException;
 import java.io.ObjectInputStream;
@@ -83,6 +84,10 @@ public class Auction extends AuctionSubject  implements Serializable {
                 throw new InvalidBidException("Bid không hợp lệ hoặc người đấu giá không hoạt động.");
             }
 
+            if (isSeller(newBid)) {
+                throw new InvalidBidException("Người bán không thể tự đặt giá sản phẩm của mình.");
+            }
+
             if (!Double.isFinite(newBid.getAmount()) || newBid.getAmount() <= 0) {
                 throw new InvalidBidException("Bid amount must be a positive finite number.");
             }
@@ -125,7 +130,9 @@ public class Auction extends AuctionSubject  implements Serializable {
                             && (newStatus == AuctionStatus.RUNNING || newStatus == AuctionStatus.CANCELED))
                     || (status == AuctionStatus.RUNNING
                             && (newStatus == AuctionStatus.FINISHED || newStatus == AuctionStatus.CANCELED))
-                    || (status == AuctionStatus.FINISHED && newStatus == AuctionStatus.PAID);
+                    || (status == AuctionStatus.FINISHED
+                            && (newStatus == AuctionStatus.PAID
+                            || newStatus == AuctionStatus.CANCELED));
 
             if (allowed) {
                 status = newStatus;
@@ -219,5 +226,20 @@ public class Auction extends AuctionSubject  implements Serializable {
 
     public long getEndTime() {
         return endTime;
+    }
+
+    private boolean isSeller(Bid bid) {
+        if (seller == null || bid.getBidder() == null) {
+            return false;
+        }
+        String sellerId = seller.getUserId();
+        String bidderId = bid.getBidder().getUserId();
+        if (sellerId != null && bidderId != null && Objects.equals(sellerId, bidderId)) {
+            return true;
+        }
+
+        String sellerName = seller.getUserName();
+        String bidderName = bid.getBidder().getUserName();
+        return sellerName != null && bidderName != null && Objects.equals(sellerName, bidderName);
     }
 }

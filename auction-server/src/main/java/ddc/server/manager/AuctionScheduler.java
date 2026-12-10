@@ -59,6 +59,7 @@ public final class AuctionScheduler {
 
     private void safeCheckStatuses() {
         try {
+            // AuctionManager xử lý cả chuyển trạng thái theo giờ và hủy phiên hết hạn không có bid.
             auctionManager.checkAuctionStatuses();
         } catch (RuntimeException exception) {
             // Keep the scheduler alive if persistence or one auction fails.
