@@ -23,7 +23,7 @@
                 <Insets top="15" right="25" bottom="15" left="25"/>
             </padding>
 
-            <Button text="<- Quay lại"
+            <Button text="&lt;- Quay lại"
                     onAction="#handleBack"
                     styleClass="back-button"/>
 
@@ -98,7 +98,7 @@
                             <Label fx:id="sellerLabel"
                                    text="Tên người bán"
                                    styleClass="seller-name"/>
-
+                            </HBox>
                         </VBox>
                     </VBox>
 
@@ -298,9 +298,11 @@
                                        styleClass="section-title"/>
 
                                 <ListView fx:id="activeBidHistoryList"
-                                          prefHeight="200"
-                                          placeholder="Chưa có lượt trả giá nào"/>
-
+                                          prefHeight="200">
+                                    <placeholder>
+                                        <Label text="Chưa có lượt trả giá nào"/>
+                                    </placeholder>
+                                </ListView>
                             </VBox>
 
                         </VBox>
@@ -382,8 +384,11 @@
                                        styleClass="section-title"/>
 
                                 <ListView fx:id="endedBidHistoryList"
-                                          prefHeight="250"
-                                          placeholder="Không có lịch sử trả giá"/>
+                                          prefHeight="200">
+                                    <placeholder>
+                                        <Label text="Chưa có lịch sử trả giá"/>
+                                    </placeholder>
+                                </ListView>
                             </VBox>
                         </VBox>
                     </VBox>

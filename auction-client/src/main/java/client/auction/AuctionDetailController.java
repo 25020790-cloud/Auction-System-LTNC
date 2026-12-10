@@ -33,10 +33,7 @@ import java.util.Locale;
 
 public class AuctionDetailController {
 
-    // =========================
     // THÀNH PHẦN GIAO DIỆN
-    // =========================
-
     @FXML
     private ImageView productImage;
 
@@ -112,11 +109,7 @@ public class AuctionDetailController {
     @FXML
     private ListView<String> endedBidHistoryList;
 
-
-    // =========================
     // DỮ LIỆU
-    // =========================
-
     private Auction auction;
 
     private AuctionClientService auctionClientService;
@@ -131,11 +124,7 @@ public class AuctionDetailController {
     private final DateTimeFormatter dateFormatter =
             DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss");
 
-
-    // =========================
     // NHẬN DỮ LIỆU TỪ MÀN DANH SÁCH
-    // =========================
-
     public void setAuction(
             Auction auction,
             AuctionClientService auctionClientService,
@@ -148,11 +137,7 @@ public class AuctionDetailController {
         displayAuctionDetails();
     }
 
-
-    // =========================
     // HIỂN THỊ THÔNG TIN PHIÊN
-    // =========================
-
     private void displayAuctionDetails() {
 
         if (auction == null) {
@@ -195,11 +180,7 @@ public class AuctionDetailController {
         startCountdown();
     }
 
-
-    // =========================
     // HIỂN THỊ TRẠNG THÁI
-    // =========================
-
     private void displayStatus() {
 
         AuctionStatus status = auction.getStatus();
@@ -233,11 +214,7 @@ public class AuctionDetailController {
         }
     }
 
-
-    // =========================
     // HIỂN THỊ KHU VỰC THEO TRẠNG THÁI
-    // =========================
-
     private void updateStatusSection() {
 
         AuctionStatus status = auction.getStatus();
@@ -280,11 +257,7 @@ public class AuctionDetailController {
         }
     }
 
-
-    // =========================
     // CẬP NHẬT GIÁ HIỆN TẠI
-    // =========================
-
     private void updateCurrentPrice() {
 
         currentPriceLabel.setText(
@@ -297,10 +270,7 @@ public class AuctionDetailController {
     }
 
 
-    // =========================
     // HIỂN THỊ LỊCH SỬ TRẢ GIÁ
-    // =========================
-
     private void displayBidHistory() {
 
         List<Bid> bids = auction.getBidHistory();
@@ -337,10 +307,8 @@ public class AuctionDetailController {
     }
 
 
-    // =========================
-    // HIỂN THỊ NGƯỜI THẮNG CUỘC
-    // =========================
 
+    // HIỂN THỊ NGƯỜI THẮNG CUỘC
     private void displayWinner() {
 
         List<Bid> bids = auction.getBidHistory();
@@ -362,10 +330,7 @@ public class AuctionDetailController {
     }
 
 
-    // =========================
     // ĐẾM NGƯỢC THỜI GIAN
-    // =========================
-
     private void startCountdown() {
 
         if (countdownTimeline != null) {
@@ -441,10 +406,7 @@ public class AuctionDetailController {
     }
 
 
-    // =========================
     // ĐẶT GIÁ
-    // =========================
-
     @FXML
     private void handlePlaceBid() {
 
@@ -545,10 +507,7 @@ public class AuctionDetailController {
     }
 
 
-    // =========================
     // QUAY LẠI
-    // =========================
-
     @FXML
     private void handleBack() {
 
@@ -560,18 +519,13 @@ public class AuctionDetailController {
     }
 
 
-    // =========================
     // HÀM HỖ TRỢ
-    // =========================
-
     private String formatCurrency(double amount) {
-
         return currencyFormat.format(amount) + " VNĐ";
     }
 
 
     private String formatDateTime(long timestamp) {
-
         if (timestamp <= 0 || timestamp == Long.MAX_VALUE) {
             return "Chưa xác định";
         }

@@ -1,0 +1,336 @@
+/*AUCTION DETAIL - BLUE & WHITE THEME*/
+.root {
+    -fx-font-family: "Segoe UI";
+    -fx-background-color: #F1F5F9;
+}
+
+/*TOP BAR*/
+.top-bar {
+    -fx-background-color: #FFFFFF;
+    -fx-border-color: transparent transparent #E2E8F0 transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.back-button {
+    -fx-background-color: #EFF6FF;
+    -fx-text-fill: #2563EB;
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-background-radius: 7;
+    -fx-border-radius: 7;
+    -fx-border-color: #BFDBFE;
+    -fx-padding: 10 16;
+    -fx-cursor: hand;
+}
+
+.back-button:hover {
+    -fx-background-color: #2563EB;
+    -fx-text-fill: #FFFFFF;
+}
+
+.title {
+    -fx-text-fill: #1E3A8A;
+    -fx-font-size: 21px;
+    -fx-font-weight: bold;
+}
+
+/*SCROLL PANE & MAIN CONTENT*/
+.main-scroll-pane {
+    -fx-background-color: #F1F5F9;
+    -fx-background: #F1F5F9;
+    -fx-border-color: transparent;
+}
+
+.main-scroll-pane > .viewport {
+    -fx-background-color: #F1F5F9;
+}
+
+.main-content {
+    -fx-background-color: #F1F5F9;
+    -fx-alignment: TOP_LEFT;
+}
+
+/* LEFT COLUMN - PRODUCT*/
+.product-column {
+    -fx-pref-width: 430;
+    -fx-min-width: 350;
+}
+
+/* PRODUCT IMAGE */
+.product-image-container {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 12;
+    -fx-border-radius: 12;
+    -fx-border-color: #E2E8F0;
+    -fx-padding: 15;
+    -fx-alignment: CENTER;
+}
+
+.product-image-container:hover {
+    -fx-border-color: #BFDBFE;
+}
+
+/* PRODUCT DESCRIPTION */
+.proudct-description {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 12;
+    -fx-border-radius: 12;
+    -fx-border-color: #E2E8F0;
+    -fx-padding: 22;
+}
+
+.secondary-text {
+    -fx-text-fill: #64748B;
+    -fx-font-size: 13px;
+}
+
+.seller-name {
+    -fx-text-fill: #2563EB;
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
+}
+
+.subsection-title {
+    -fx-text-fill: #1E3A8A;
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
+}
+
+.description-area {
+    -fx-control-inner-background: #F8FAFC;
+    -fx-text-fill: #334155;
+    -fx-font-size: 13px;
+    -fx-background-color: #F8FAFC;
+    -fx-border-color: #E2E8F0;
+    -fx-border-radius: 7;
+    -fx-background-radius: 7;
+}
+
+.description-area .content {
+    -fx-background-color: #F8FAFC;
+}
+
+/*RIGHT COLUMN - AUCTION*/
+.auction-column {
+    -fx-pref-width: 600;
+    -fx-min-width: 400;
+}
+
+/* AUCTION HEADER */
+.auction-header {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 12;
+    -fx-border-radius: 12;
+    -fx-border-color: #E2E8F0;
+    -fx-padding: 22;
+}
+
+.auction-title {
+    -fx-text-fill: #1E293B;
+    -fx-font-size: 22px;
+    -fx-font-weight: bold;
+}
+
+.section-title {
+    -fx-text-fill: #1E3A8A;
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
+}
+
+/*AUCTION STATUS*/
+.status-label {
+    -fx-background-color: #DBEAFE;
+    -fx-text-fill: #1D4ED8;
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+    -fx-padding: 6 13;
+    -fx-background-radius: 20;
+}
+
+/*STATUS SECTIONS*/
+
+.status-section {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 12;
+    -fx-border-radius: 12;
+    -fx-border-color: #E2E8F0;
+    -fx-padding: 22;
+}
+
+.status-section:hover {
+    -fx-border-color: #BFDBFE;
+}
+
+/*PRICE*/
+.price-grid,
+.auction-statistics {
+    -fx-padding: 8 0;
+}
+
+.price-value {
+    -fx-text-fill: #1E293B;
+    -fx-font-size: 20px;
+    -fx-font-weight: bold;
+}
+
+.current-price {
+    -fx-text-fill: #2563EB;
+    -fx-font-size: 23px;
+    -fx-font-weight: bold;
+}
+
+.stat-value {
+    -fx-text-fill: #1E293B;
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
+}
+
+.currency-label {
+    -fx-text-fill: #64748B;
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+}
+
+/* COUNTDOWN*/
+.countdown-container {
+    -fx-background-color: #EFF6FF;
+    -fx-background-radius: 10;
+    -fx-padding: 18;
+    -fx-alignment: CENTER;
+}
+
+.countdown-title {
+    -fx-text-fill: #1E40AF;
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+}
+
+.countdown-label {
+    -fx-text-fill: #2563EB;
+    -fx-font-size: 25px;
+    -fx-font-weight: bold;
+}
+
+.auction-notice {
+    -fx-text-fill: #64748B;
+    -fx-font-size: 13px;
+}
+
+/*BIDDING SECTION*/
+
+.bidding-section {
+    -fx-background-color: #F8FAFC;
+    -fx-background-radius: 10;
+    -fx-border-radius: 10;
+    -fx-border-color: #DBEAFE;
+    -fx-padding: 18;
+}
+
+.bid-input {
+    -fx-background-color: #FFFFFF;
+    -fx-border-color: #CBD5E1;
+    -fx-border-radius: 7;
+    -fx-background-radius: 7;
+    -fx-padding: 11 13;
+    -fx-font-size: 14px;
+    -fx-text-fill: #1E293B;
+    -fx-prompt-text-fill: #94A3B8;
+}
+
+.bid-input:focused {
+    -fx-border-color: #2563EB;
+    -fx-border-width: 1.5;
+}
+
+.bid-button {
+    -fx-background-color: #2563EB;
+    -fx-text-fill: #FFFFFF;
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
+    -fx-background-radius: 7;
+    -fx-padding: 12 20;
+    -fx-cursor: hand;
+}
+
+.bid-button:hover {
+    -fx-background-color: #1D4ED8;
+}
+
+.bid-button:pressed {
+    -fx-background-color: #1E40AF;
+}
+
+.bid-message {
+    -fx-text-fill: #64748B;
+    -fx-font-size: 12px;
+}
+
+.bid-message:empty {
+    -fx-padding: 0;
+}
+
+/*BID HISTORY*/
+.bid-history-section {
+    -fx-background-color: #FFFFFF;
+}
+
+.status-section ListView {
+    -fx-background-color: #FFFFFF;
+    -fx-background-radius: 8;
+    -fx-border-color: #E2E8F0;
+    -fx-border-radius: 8;
+    -fx-padding: 5;
+}
+
+.status-section ListView .list-cell {
+    -fx-background-color: #FFFFFF;
+    -fx-text-fill: #334155;
+    -fx-font-size: 13px;
+    -fx-padding: 10 12;
+}
+
+.status-section ListView .list-cell:filled:hover {
+    -fx-background-color: #EFF6FF;
+}
+
+.status-section ListView .list-cell:filled:selected {
+    -fx-background-color: #DBEAFE;
+    -fx-text-fill: #1E3A8A;
+}
+
+.status-section ListView .placeholder .label {
+    -fx-text-fill: #94A3B8;
+    -fx-font-size: 13px;
+}
+
+/*WINNER & RESULT*/
+.winner-label {
+    -fx-text-fill: #2563EB;
+    -fx-font-size: 18px;
+    -fx-font-weight: bold;
+}
+
+/*SEPARATOR*/
+.separator .line {
+    -fx-border-color: #E2E8F0;
+    -fx-border-width: 1 0 0 0;
+}
+
+/*SCROLL BAR*/
+.scroll-bar:vertical {
+    -fx-background-color: transparent;
+    -fx-pref-width: 9;
+}
+
+.scroll-bar:vertical .thumb {
+    -fx-background-color: #CBD5E1;
+    -fx-background-radius: 10;
+}
+
+.scroll-bar:vertical .thumb:hover {
+    -fx-background-color: #94A3B8;
+}
+
+.scroll-bar:vertical .track {
+    -fx-background-color: transparent;
+}
