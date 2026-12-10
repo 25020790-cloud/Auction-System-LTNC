@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class AuctionServer {
@@ -33,6 +34,7 @@ public class AuctionServer {
     }
 
     public void start() throws IOException {
+        if (running) return;
         running = true;
         registerShutdownHook();
 
@@ -52,6 +54,8 @@ public class AuctionServer {
                     throw e;
                 }
             }
+        } catch (IOException exception) {
+            if (running) throw exception;
         } finally {
             running = false;
             this.serverSocket = null;
