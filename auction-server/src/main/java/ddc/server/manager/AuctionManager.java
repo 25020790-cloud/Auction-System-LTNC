@@ -11,6 +11,9 @@ import ddc.server.model.user.User;
 import ddc.server.observer.AuctionObserver;
 
 import java.io.IOException;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -147,7 +150,7 @@ public class AuctionManager {
         return true;
     }
 
-    /** Deletes an auction before it starts and before any bid has been accepted. */
+    /** Deletes an auction before it strts and before any bid has been accepted. */
     public synchronized boolean deleteAuction(String auctionId) {
         if (isBlank(auctionId)) {
             return false;
@@ -227,6 +230,12 @@ public class AuctionManager {
 
         boolean accepted = auction.placeBid(bid);
         if (accepted) {
+            LocalDateTime bidTime = LocalDateTime.ofInstant(
+                    Instant.ofEpochMilli(bid.getTimestamp()), ZoneId.systemDefault());
+            if (auction.extendEndTimeIfNeeded(bidTime)) {
+                // Push the updated auction so clients receive the extended endTime immediately.
+                auction.notifyObservers(auction, bid);
+            }
             persistState();
         }
         return accepted;

@@ -72,6 +72,28 @@ class AuctionManagerTest {
     }
 
     @Test
+    void testBidInLast29SecondsExtendsAuctionBy60Seconds() throws Exception {
+        String suffix = uniqueSuffix();
+        Bidder bidder = new Bidder("sniping-user-" + suffix, "sniping-bidder-" + suffix,
+                "password", "sniping-" + suffix + "@example.com", 1_000.0);
+        long endTime = System.currentTimeMillis() + 10_000;
+        Auction auction = new Auction("sniping-auction-" + suffix,
+                new Electronics("sniping-item-" + suffix, "Laptop", "Test item",
+                        100.0, "TestBrand", 12),
+                new Seller("sniping-seller-" + suffix, "sniping-seller-" + suffix,
+                        "password", "seller-" + suffix + "@example.com"),
+                System.currentTimeMillis() - 1_000, endTime);
+        assertTrue(auction.setStatus(AuctionStatus.RUNNING));
+        manager.addAuction(auction);
+
+        long bidTimestamp = endTime - 29_000;
+        manager.processBid(auction.getAuctionId(),
+                new Bid("sniping-bid-" + suffix, bidder, 150.0, bidTimestamp));
+
+        assertEquals(endTime + 60_000, auction.getEndTime());
+    }
+
+    @Test
     void testAuthenticateUser_WrongPassword() {
         String suffix = uniqueSuffix();
         User user = new Bidder("user-" + suffix, "bidder-" + suffix,
