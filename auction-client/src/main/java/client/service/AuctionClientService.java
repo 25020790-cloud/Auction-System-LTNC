@@ -78,6 +78,16 @@ public class AuctionClientService {
         return socketClientService.sendRequest(request);
     }
 
+    // Đăng ký mức giá tự động
+    public Response registerAutoBid(String auctionId, double maxBid, double increment)
+            throws IOException, ClassNotFoundException {
+
+        Request request = new Request(Request.Action.REGISTER_AUTO_BID,
+                new Request.AutoBidSubmission(auctionId, maxBid, increment));
+
+        return socketClientService.sendRequest(request);
+    }
+
     // Đóng kết nối
     public void disconnect() {
         socketClientService.close();

@@ -6,7 +6,9 @@ import ddc.server.exception.AuthenticationException;
 import ddc.server.exception.InvalidBidException;
 import ddc.server.model.Auction;
 import ddc.server.model.AuctionStatus;
+import ddc.server.model.AutoBidConfig;
 import ddc.server.model.Bid;
+import ddc.server.model.user.Bidder;
 import ddc.server.model.user.User;
 import ddc.server.observer.AuctionObserver;
 
@@ -34,6 +36,8 @@ public class AuctionManager {
     private final StorageManager storageManager;
     private final Object persistenceLock = new Object();
     private final List<AuctionObserver> observers = new CopyOnWriteArrayList<>();
+    private final Map<String, Object> auctionOperationLocks = new ConcurrentHashMap<>();
+    private final AutoBidEngine autoBidEngine = new AutoBidEngine();
     private final AuctionScheduler scheduler;
 
     private AuctionManager() {
@@ -228,17 +232,45 @@ public class AuctionManager {
             throw new AuctionClosedException("Không tìm thấy phiên đấu giá với ID: " + auctionId);
         }
 
-        boolean accepted = auction.placeBid(bid);
-        if (accepted) {
-            LocalDateTime bidTime = LocalDateTime.ofInstant(
-                    Instant.ofEpochMilli(bid.getTimestamp()), ZoneId.systemDefault());
-            if (auction.extendEndTimeIfNeeded(bidTime)) {
-                // Push the updated auction so clients receive the extended endTime immediately.
-                auction.notifyObservers(auction, bid);
+        synchronized (operationLock(auctionId)) {
+            boolean accepted = auction.placeBid(bid);
+            if (accepted) {
+                extendAuctionForBid(auction, bid);
+                autoBidEngine.processAuction(auction);
+                persistState();
             }
-            persistState();
+            return accepted;
         }
-        return accepted;
+    }
+
+    /** Registers or replaces a bidder's automatic bidding limit for an auction. */
+    public int registerAutoBid(String auctionId, Bidder bidder, double maxBid, double increment)
+            throws InvalidBidException, AuctionClosedException {
+        Auction auction = getAuctionById(auctionId);
+        if (auction == null) {
+            throw new AuctionClosedException("Không tìm thấy phiên đấu giá với ID: " + auctionId);
+        }
+        if (bidder == null || !bidder.isActive()) {
+            throw new InvalidBidException("Người đấu giá không hợp lệ hoặc không hoạt động.");
+        }
+        if (auction.isSeller(bidder)) {
+            throw new InvalidBidException("Người bán không thể tự đặt giá sản phẩm của mình.");
+        }
+
+        synchronized (operationLock(auctionId)) {
+            AuctionStatus status = auction.getStatus();
+            if (status != AuctionStatus.OPEN && status != AuctionStatus.RUNNING) {
+                throw new AuctionClosedException("Không thể đăng ký Auto-Bid khi phiên đã kết thúc.");
+            }
+            if (!Double.isFinite(maxBid) || maxBid <= auction.getCurrentPrice()) {
+                throw new InvalidBidException("Giá tối đa phải cao hơn giá hiện tại.");
+            }
+
+            auction.registerAutoBid(new AutoBidConfig(bidder, maxBid, increment, LocalDateTime.now()));
+            int automaticBidCount = autoBidEngine.processAuction(auction);
+            persistState();
+            return automaticBidCount;
+        }
     }
 
     /** Confirms payment after an auction has finished. */
@@ -308,23 +340,29 @@ public class AuctionManager {
         boolean statusChanged = false;
 
         for (Auction auction : auctions.values()) {
-            AuctionStatus currentStatus = auction.getStatus();
-            boolean expiredWithoutBids = (currentStatus == AuctionStatus.OPEN
-                    || currentStatus == AuctionStatus.RUNNING)
-                    && currentTime >= auction.getEndTime()
-                    && auction.getBidHistory().isEmpty();
+            synchronized (operationLock(auction.getAuctionId())) {
+                AuctionStatus currentStatus = auction.getStatus();
+                boolean expiredWithoutBids = (currentStatus == AuctionStatus.OPEN
+                        || currentStatus == AuctionStatus.RUNNING)
+                        && currentTime >= auction.getEndTime()
+                        && auction.getBidHistory().isEmpty();
 
-            if (expiredWithoutBids) {
-                if (auction.setStatus(AuctionStatus.CANCELED)) {
-                    statusChanged = true;
+                if (expiredWithoutBids) {
+                    if (auction.setStatus(AuctionStatus.CANCELED)) {
+                        statusChanged = true;
+                    }
+                    continue;
                 }
-                continue;
-            }
 
-            AuctionStatus previousStatus = auction.getStatus();
-            auction.checkTimeAndUpdateStatus(currentTime);
-            if (previousStatus != auction.getStatus()) {
-                statusChanged = true;
+                AuctionStatus previousStatus = auction.getStatus();
+                auction.checkTimeAndUpdateStatus(currentTime);
+                AuctionStatus newStatus = auction.getStatus();
+                if (previousStatus != newStatus) {
+                    statusChanged = true;
+                    if (newStatus == AuctionStatus.RUNNING) {
+                        autoBidEngine.processAuction(auction);
+                    }
+                }
             }
         }
 
@@ -358,6 +396,19 @@ public class AuctionManager {
 
     private boolean isBlank(String value) {
         return value == null || value.trim().isEmpty();
+    }
+
+    private Object operationLock(String auctionId) {
+        return auctionOperationLocks.computeIfAbsent(auctionId, ignored -> new Object());
+    }
+
+    private void extendAuctionForBid(Auction auction, Bid bid) {
+        LocalDateTime bidTime = LocalDateTime.ofInstant(
+                Instant.ofEpochMilli(bid.getTimestamp()), ZoneId.systemDefault());
+        if (auction.extendEndTimeIfNeeded(bidTime)) {
+            // Push the updated auction so clients receive the extended endTime immediately.
+            auction.notifyObservers(auction, bid);
+        }
     }
 
     private void ensureAuctionEditable(Auction auction) {

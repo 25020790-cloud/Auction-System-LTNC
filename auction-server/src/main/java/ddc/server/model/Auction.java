@@ -3,7 +3,9 @@ package ddc.server.model;
 import ddc.server.exception.AuctionClosedException;
 import ddc.server.exception.InvalidBidException;
 import ddc.server.model.item.Item;
+import ddc.server.model.user.Bidder;
 import ddc.server.model.user.Seller;
+import ddc.server.model.user.User;
 import ddc.server.observer.AuctionSubject;
 
 import java.util.ArrayList;
@@ -29,6 +31,7 @@ public class Auction extends AuctionSubject  implements Serializable {
     private double currentPrice;
     private AuctionStatus status;
     private List<Bid> bidHistory;
+    private List<AutoBidConfig> autoBidConfigs;
     
     private final long startTime;
     private long endTime;
@@ -59,6 +62,7 @@ public class Auction extends AuctionSubject  implements Serializable {
         this.currentPrice = item.getStartingPrice();
         this.status = AuctionStatus.OPEN;
         this.bidHistory = new ArrayList<>();
+        this.autoBidConfigs = new ArrayList<>();
         this.startTime = startTime;
         this.endTime = endTime;
     }
@@ -67,6 +71,9 @@ public class Auction extends AuctionSubject  implements Serializable {
         in.defaultReadObject();
         this.lock = new ReentrantLock();
         this.observers = new java.util.concurrent.CopyOnWriteArrayList<>();
+        if (autoBidConfigs == null) {
+            autoBidConfigs = new ArrayList<>();
+        }
     }
 
     private void writeObject(ObjectOutputStream out) throws IOException {
@@ -212,6 +219,28 @@ public class Auction extends AuctionSubject  implements Serializable {
         }
     }
 
+    /** Adds or replaces one automatic bidding configuration for a bidder. */
+    public void registerAutoBid(AutoBidConfig config) {
+        Objects.requireNonNull(config, "config cannot be null");
+        lock.lock();
+        try {
+            autoBidConfigs.removeIf(existing -> sameUser(
+                    existing.getBidder(), config.getBidder()));
+            autoBidConfigs.add(config);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public List<AutoBidConfig> getAutoBidConfigs() {
+        lock.lock();
+        try {
+            return new ArrayList<>(autoBidConfigs);
+        } finally {
+            lock.unlock();
+        }
+    }
+
     public void setBidHistory(List<Bid> bidHistory) {
         lock.lock();
         try {
@@ -257,17 +286,26 @@ public class Auction extends AuctionSubject  implements Serializable {
     }
 
     private boolean isSeller(Bid bid) {
-        if (seller == null || bid.getBidder() == null) {
+        return bid != null && isSeller(bid.getBidder());
+    }
+
+    /** Returns whether a bidder owns this auction. */
+    public boolean isSeller(Bidder bidder) {
+        return seller != null && bidder != null && sameUser(seller, bidder);
+    }
+
+    private boolean sameUser(User first, User second) {
+        if (first == null || second == null) {
             return false;
         }
-        String sellerId = seller.getUserId();
-        String bidderId = bid.getBidder().getUserId();
-        if (sellerId != null && bidderId != null && Objects.equals(sellerId, bidderId)) {
+        String firstId = first.getUserId();
+        String secondId = second.getUserId();
+        if (firstId != null && secondId != null && Objects.equals(firstId, secondId)) {
             return true;
         }
 
-        String sellerName = seller.getUserName();
-        String bidderName = bid.getBidder().getUserName();
-        return sellerName != null && bidderName != null && Objects.equals(sellerName, bidderName);
+        String firstName = first.getUserName();
+        String secondName = second.getUserName();
+        return firstName != null && secondName != null && Objects.equals(firstName, secondName);
     }
 }

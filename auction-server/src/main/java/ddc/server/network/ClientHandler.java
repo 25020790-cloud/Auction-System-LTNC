@@ -137,6 +137,8 @@ public class ClientHandler implements Runnable, AuctionObserver {
                     return createAuction(request.getPayload());
                 case PLACE_BID:
                     return placeBid(request.getPayload());
+                case REGISTER_AUTO_BID:
+                    return registerAutoBid(request.getPayload());
                 default:
                     return failure("Unsupported request action");
             }
@@ -199,6 +201,21 @@ public class ClientHandler implements Runnable, AuctionObserver {
         auctionManager.processBid(submission.getAuctionId(), bid);
         Auction auction = auctionManager.getAuctionById(submission.getAuctionId());
         return new Response(true, "Bid placed successfully", auction.getCurrentPrice());
+    }
+
+    private Response registerAutoBid(Object payload)
+            throws AuthenticationException, InvalidBidException, AuctionClosedException {
+        User user = requireAuthenticatedUser();
+        if (!(user instanceof Bidder)) {
+            throw new AuthenticationException("Only a bidder can register an automatic bid");
+        }
+
+        Request.AutoBidSubmission submission = requirePayload(
+                payload, Request.AutoBidSubmission.class);
+        int automaticBidCount = auctionManager.registerAutoBid(
+                submission.getAuctionId(), (Bidder) user,
+                submission.getMaxBid(), submission.getIncrement());
+        return new Response(true, "Auto-Bid registered", automaticBidCount);
     }
 
     private User requireAuthenticatedUser() throws AuthenticationException {
