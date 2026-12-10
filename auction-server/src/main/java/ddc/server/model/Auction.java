@@ -9,6 +9,9 @@ import ddc.server.observer.AuctionSubject;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
@@ -16,6 +19,8 @@ import java.io.Serializable;
 
 public class Auction extends AuctionSubject  implements Serializable {
     private static final long serialVersionUID = 1L;
+    public static final long ANTI_SNIPING_THRESHOLD_SECONDS = 30;
+    public static final long EXTENSION_SECONDS = 60;
 
     private String auctionId;
     private Item item;
@@ -25,7 +30,7 @@ public class Auction extends AuctionSubject  implements Serializable {
     private List<Bid> bidHistory;
     
     private final long startTime;
-    private final long endTime;
+    private long endTime;
 
     private transient ReentrantLock lock = new ReentrantLock();
 
@@ -218,6 +223,29 @@ public class Auction extends AuctionSubject  implements Serializable {
     }
 
     public long getEndTime() {
-        return endTime;
+        lock.lock();
+        try {
+            return endTime;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Extends the auction when a bid arrives within the anti-sniping window. */
+    public boolean extendEndTimeIfNeeded(LocalDateTime bidTime) {
+        if (bidTime == null) return false;
+        lock.lock();
+        try {
+            LocalDateTime currentEndTime = LocalDateTime.ofInstant(
+                    java.time.Instant.ofEpochMilli(endTime), ZoneId.systemDefault());
+            long secondsRemaining = Duration.between(bidTime, currentEndTime).getSeconds();
+            if (secondsRemaining < 0 || secondsRemaining > ANTI_SNIPING_THRESHOLD_SECONDS) {
+                return false;
+            }
+            endTime += EXTENSION_SECONDS * 1_000L;
+            return true;
+        } finally {
+            lock.unlock();
+        }
     }
 }
