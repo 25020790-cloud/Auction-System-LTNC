@@ -69,6 +69,22 @@ class AuctionTest {
     }
 
     @Test
+    void testPlaceBid_SellerCannotBidOnOwnAuction() {
+        Seller seller = new Seller("seller-1", "seller", "password", "seller@example.com");
+        Auction auction = new Auction(
+                "auction-owned", new Electronics("item-owned", "Laptop", "Test item",
+                        STARTING_PRICE, "TestBrand", 12), seller);
+        assertTrue(auction.setStatus(AuctionStatus.RUNNING));
+
+        Bid sellerBid = new Bid("seller-bid",
+                new Bidder("seller-1", "seller", "password", "seller@example.com", 1_000.0),
+                150.0,
+                System.currentTimeMillis());
+
+        assertThrows(InvalidBidException.class, () -> auction.placeBid(sellerBid));
+    }
+
+    @Test
     void testConcurrentBidding() throws Exception {
         Auction auction = createRunningAuction();
         int bidderCount = 20;

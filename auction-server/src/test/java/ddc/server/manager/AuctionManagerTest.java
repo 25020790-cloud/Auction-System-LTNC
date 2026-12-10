@@ -110,7 +110,23 @@ class AuctionManagerTest {
                 new Electronics("item-finish-" + suffix, "Phone", "Test item", 100.0, "TestBrand", 12),
                 new Seller("seller-finish-" + suffix, "seller-finish-" + suffix, "password", "seller@example.com"),
                 now - 1_000,
-                now + 100);
+                now + 1_000);
+
+        // Phiên có lượt đặt giá sẽ kết thúc ở FINISHED; phiên hết hạn không có giá
+        // được kiểm tra riêng ở testExpiredAuctionWithoutBidsIsCanceled().
+        assertTrue(auctionThatFinishes.setStatus(AuctionStatus.RUNNING));
+        Bidder finishingBidder = new Bidder(
+                "finishing-bidder-" + suffix,
+                "finishing-bidder-" + suffix,
+                "password",
+                "finishing-bidder@example.com",
+                1_000.0);
+        auctionThatFinishes.setCurrentPrice(150.0);
+        auctionThatFinishes.setBidHistory(List.of(new Bid(
+                "finishing-bid-" + suffix,
+                finishingBidder,
+                150.0,
+                now)));
 
         manager.addAuction(auctionThatStarts);
         manager.addAuction(auctionThatFinishes);
@@ -118,6 +134,57 @@ class AuctionManagerTest {
 
         awaitStatus(auctionThatStarts, AuctionStatus.RUNNING);
         awaitStatus(auctionThatFinishes, AuctionStatus.FINISHED);
+    }
+
+    @Test
+    void testExpiredAuctionWithoutBidsIsCanceled() {
+        String suffix = uniqueSuffix();
+        long now = System.currentTimeMillis();
+        Auction auction = new Auction(
+                "no-bid-" + suffix,
+                new Electronics("no-bid-item-" + suffix, "Laptop", "Test item",
+                        100.0, "TestBrand", 12),
+                new Seller("no-bid-seller-" + suffix, "no-bid-seller-" + suffix,
+                        "password", "seller@example.com"),
+                now - 2_000,
+                now - 1_000);
+        manager.addAuction(auction);
+
+        manager.checkAuctionStatuses();
+
+        assertEquals(AuctionStatus.CANCELED, auction.getStatus());
+    }
+
+    @Test
+    void testConfirmPaymentAndCancelAuctionFollowFinalStateRules() {
+        String suffix = uniqueSuffix();
+        Auction paidAuction = new Auction(
+                "paid-" + suffix,
+                new Electronics("paid-item-" + suffix, "Laptop", "Test item",
+                        100.0, "TestBrand", 12),
+                new Seller("paid-seller-" + suffix, "paid-seller-" + suffix,
+                        "password", "seller@example.com"));
+        assertTrue(paidAuction.setStatus(AuctionStatus.RUNNING));
+        assertTrue(paidAuction.setStatus(AuctionStatus.FINISHED));
+        manager.addAuction(paidAuction);
+
+        assertTrue(manager.confirmPayment(paidAuction.getAuctionId()));
+        assertEquals(AuctionStatus.PAID, paidAuction.getStatus());
+        assertFalse(manager.cancelAuction(paidAuction.getAuctionId()));
+
+        Auction canceledAuction = new Auction(
+                "canceled-" + suffix,
+                new Electronics("canceled-item-" + suffix, "Phone", "Test item",
+                        100.0, "TestBrand", 12),
+                new Seller("canceled-seller-" + suffix, "canceled-seller-" + suffix,
+                        "password", "seller@example.com"));
+        assertTrue(canceledAuction.setStatus(AuctionStatus.RUNNING));
+        assertTrue(canceledAuction.setStatus(AuctionStatus.FINISHED));
+        manager.addAuction(canceledAuction);
+
+        assertTrue(manager.cancelAuction(canceledAuction.getAuctionId()));
+        assertEquals(AuctionStatus.CANCELED, canceledAuction.getStatus());
+        assertFalse(manager.confirmPayment(canceledAuction.getAuctionId()));
     }
 
     @Test

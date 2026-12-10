@@ -232,6 +232,42 @@ public class AuctionManager {
         return accepted;
     }
 
+    /** Confirms payment after an auction has finished. */
+    public boolean confirmPayment(String auctionId) {
+        Auction auction = getAuctionById(auctionId);
+        if (auction == null) {
+            return false;
+        }
+
+        boolean changed = auction.setStatus(AuctionStatus.PAID);
+        if (changed) {
+            persistState();
+        }
+        return changed;
+    }
+
+    public boolean confirmPayment(int auctionId) {
+        return confirmPayment(String.valueOf(auctionId));
+    }
+
+    /** Cancels an auction that has not been paid. */
+    public boolean cancelAuction(String auctionId) {
+        Auction auction = getAuctionById(auctionId);
+        if (auction == null) {
+            return false;
+        }
+
+        boolean changed = auction.setStatus(AuctionStatus.CANCELED);
+        if (changed) {
+            persistState();
+        }
+        return changed;
+    }
+
+    public boolean cancelAuction(int auctionId) {
+        return cancelAuction(String.valueOf(auctionId));
+    }
+
     /**
      * Giữ lại tên hàm cũ để các lớp gọi trước đây vẫn hoạt động.
      */
@@ -256,12 +292,26 @@ public class AuctionManager {
 
     /**
      * Auction tự chuyển OPEN -> RUNNING và RUNNING -> FINISHED theo thời gian hiện tại.
+     * Nếu hết giờ mà chưa có lượt đặt giá, phiên được chuyển sang CANCELED.
      */
     public void checkAuctionStatuses() {
         long currentTime = System.currentTimeMillis();
         boolean statusChanged = false;
 
         for (Auction auction : auctions.values()) {
+            AuctionStatus currentStatus = auction.getStatus();
+            boolean expiredWithoutBids = (currentStatus == AuctionStatus.OPEN
+                    || currentStatus == AuctionStatus.RUNNING)
+                    && currentTime >= auction.getEndTime()
+                    && auction.getBidHistory().isEmpty();
+
+            if (expiredWithoutBids) {
+                if (auction.setStatus(AuctionStatus.CANCELED)) {
+                    statusChanged = true;
+                }
+                continue;
+            }
+
             AuctionStatus previousStatus = auction.getStatus();
             auction.checkTimeAndUpdateStatus(currentTime);
             if (previousStatus != auction.getStatus()) {
