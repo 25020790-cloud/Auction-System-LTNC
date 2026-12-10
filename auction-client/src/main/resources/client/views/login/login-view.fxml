@@ -51,13 +51,13 @@
 
         <Region minHeight="20"/>
 
-        <!--Email/SĐT/CCCD/MST-->
+        <!--Tên đăng nhập-->
         <VBox spacing="7">
-            <Label text="Email/SĐT/CCCD/MST"
+            <Label text="Tên đăng nhập"
                    styleClass="field-label"/>
 
             <TextField fx:id="emailField"
-                       promptText="Email/SĐT/CCCD/MST"
+                       promptText="Tên đăng nhập"
                        prefHeight="40"
                        maxWidth="Infinity"
                        styleClass="input-field"/>
@@ -108,6 +108,7 @@
                    styleClass="register-text"/>
 
             <Hyperlink text="Đăng ký ngay"
+                       onAction="#handleOpenRegister"
                        styleClass="register-link"/>
 
         </HBox>

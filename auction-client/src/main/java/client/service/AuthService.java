@@ -1,14 +1,14 @@
 package client.service;
 
 public class AuthService {
-    public String validateLoginInput(String email, String password) {
+    public String validateLoginInput(String username, String password) {
 
-        if ((email == null || email.trim().isEmpty()) && (password == null || password.isEmpty())) {
-            return "Vui lòng điền email và mật khẩu";
+        if ((username == null || username.trim().isEmpty()) && (password == null || password.isEmpty())) {
+            return "Vui lòng điền tên đăng nhập và mật khẩu";
         }
 
-        if (email == null || email.trim().isEmpty()) {
-            return "Vui lòng điền email";
+        if (username == null || username.trim().isEmpty()) {
+            return "Vui lòng điền tên đăng nhập";
         }
 
         if (password == null || password.trim().isEmpty()) {
