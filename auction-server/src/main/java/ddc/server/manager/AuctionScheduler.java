@@ -37,8 +37,20 @@ public final class AuctionScheduler {
         }
 
         running = false;
-        executor.shutdownNow();
+        ScheduledExecutorService currentExecutor = executor;
         executor = null;
+        if (currentExecutor != null) {
+            currentExecutor.shutdown();
+            try {
+                if (!currentExecutor.awaitTermination(3, TimeUnit.SECONDS)) {
+                    currentExecutor.shutdownNow();
+                    currentExecutor.awaitTermination(2, TimeUnit.SECONDS);
+                }
+            } catch (InterruptedException e) {
+                currentExecutor.shutdownNow();
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 
     public synchronized boolean isRunning() {

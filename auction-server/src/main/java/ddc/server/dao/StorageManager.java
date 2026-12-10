@@ -18,6 +18,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
+import java.io.StreamCorruptedException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -29,6 +30,7 @@ import java.util.List;
 public class StorageManager {
     public static final String DEFAULT_USERS_FILE = "data/users.dat";
     public static final String DEFAULT_AUCTIONS_FILE = "data/auctions.dat";
+    private static final String BACKUP_SUFFIX = ".bak";
 
     private final String usersFilePath;
     private final String auctionsFilePath;
@@ -60,7 +62,11 @@ public class StorageManager {
     }
 
     public synchronized List<User> loadUsers() throws IOException, ClassNotFoundException {
-        if (autoSeed && Files.notExists(Paths.get(usersFilePath))) {
+        Path usersPath = Paths.get(usersFilePath).toAbsolutePath().normalize();
+        if (Files.notExists(usersPath)) {
+            restoreFromBackup(usersPath);
+        }
+        if (autoSeed && Files.notExists(usersPath)) {
             seedDefaultDataIfMissing();
         }
         return readListFromFile(usersFilePath, User.class);
@@ -71,7 +77,11 @@ public class StorageManager {
     }
 
     public synchronized List<Auction> loadAuctions() throws IOException, ClassNotFoundException {
-        if (autoSeed && Files.notExists(Paths.get(auctionsFilePath))) {
+        Path auctionsPath = Paths.get(auctionsFilePath).toAbsolutePath().normalize();
+        if (Files.notExists(auctionsPath)) {
+            restoreFromBackup(auctionsPath);
+        }
+        if (autoSeed && Files.notExists(auctionsPath)) {
             seedDefaultDataIfMissing();
         }
         return readListFromFile(auctionsFilePath, Auction.class);
@@ -81,6 +91,16 @@ public class StorageManager {
     public synchronized void saveAll(List<User> users, List<Auction> auctions) throws IOException {
         saveUsers(users);
         saveAuctions(auctions);
+    }
+
+    /** Khôi phục file users.dat từ users.dat.bak nếu tồn tại bản sao lưu hợp lệ. */
+    public synchronized boolean restoreUsersFromBackup() throws IOException {
+        return restoreFromBackup(Paths.get(usersFilePath).toAbsolutePath().normalize());
+    }
+
+    /** Khôi phục file auctions.dat từ auctions.dat.bak nếu tồn tại bản sao lưu hợp lệ. */
+    public synchronized boolean restoreAuctionsFromBackup() throws IOException {
+        return restoreFromBackup(Paths.get(auctionsFilePath).toAbsolutePath().normalize());
     }
 
     private synchronized void seedDefaultDataIfMissing() {
@@ -151,6 +171,9 @@ public class StorageManager {
                 output.flush();
             }
 
+            // Tạo bản sao lưu dự phòng (.bak) trước khi ghi đè file .dat chính
+            backupExistingFile(target);
+
             try {
                 Files.move(temporaryFile, target,
                         StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
@@ -162,13 +185,60 @@ public class StorageManager {
         }
     }
 
+    private void backupExistingFile(Path target) throws IOException {
+        if (Files.exists(target) && Files.size(target) > 0) {
+            Path backupFile = getBackupPath(target);
+            Files.copy(target, backupFile, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private boolean restoreFromBackup(Path targetFile) throws IOException {
+        Path backupFile = getBackupPath(targetFile);
+        if (Files.notExists(backupFile) || Files.size(backupFile) == 0) {
+            return false;
+        }
+        Path parentDirectory = targetFile.getParent();
+        if (parentDirectory != null) {
+            Files.createDirectories(parentDirectory);
+        }
+        Files.copy(backupFile, targetFile, StandardCopyOption.REPLACE_EXISTING);
+        return true;
+    }
+
+    private Path getBackupPath(Path targetFile) {
+        return targetFile.resolveSibling(targetFile.getFileName().toString() + BACKUP_SUFFIX);
+    }
+
     private <T> List<T> readListFromFile(String filePath, Class<T> elementType)
             throws IOException, ClassNotFoundException {
-        Path file = Paths.get(filePath);
+        Path file = Paths.get(filePath).toAbsolutePath().normalize();
         if (!Files.exists(file) || Files.size(file) == 0) {
+            if (restoreFromBackup(file)) {
+                return readListFromStream(file, elementType);
+            }
             return new ArrayList<>();
         }
 
+        try {
+            return readListFromStream(file, elementType);
+        } catch (StreamCorruptedException e) {
+            System.err.println("[StorageManager] Phát hiện file chính bị lỗi định dạng (" + file + "): "
+                    + e.getMessage() + ". Đang khôi phục từ bản sao lưu .bak...");
+            if (restoreFromBackup(file)) {
+                return readListFromStream(file, elementType);
+            }
+            throw e;
+        } catch (IOException e) {
+            if (restoreFromBackup(file)) {
+                System.err.println("[StorageManager] Đã khôi phục " + file + " từ bản sao lưu .bak sau lỗi đọc.");
+                return readListFromStream(file, elementType);
+            }
+            throw e;
+        }
+    }
+
+    private <T> List<T> readListFromStream(Path file, Class<T> elementType)
+            throws IOException, ClassNotFoundException {
         try (FileInputStream fis = new FileInputStream(file.toFile());
              BufferedInputStream bis = new BufferedInputStream(fis);
              ObjectInputStream ois = new ObjectInputStream(bis)) {
