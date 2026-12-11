@@ -26,7 +26,7 @@ import java.io.IOException;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.LocalDate;
-import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.UUID;
@@ -240,23 +240,8 @@ public class SellerProductController {
             }
 
             // Kiểm tra giá khởi điểm
-            double startingPrice;
-
-            try {
-                startingPrice = Double.parseDouble(
-                        startingPriceField.getText().trim()
-                );
-            } catch (NumberFormatException e) {
-                throw new IllegalArgumentException(
-                        "Giá khởi điểm phải là một số hợp lệ."
-                );
-            }
-
-            if (!Double.isFinite(startingPrice) || startingPrice <= 0) {
-                throw new IllegalArgumentException(
-                        "Giá khởi điểm phải lớn hơn 0."
-                );
-            }
+            double startingPrice = SellerProductFormValidation.parsePositivePrice(
+                    startingPriceField.getText());
 
             // Tạo đối tượng sản phẩm
             String itemId = auctionBeingEdited == null
@@ -265,31 +250,14 @@ public class SellerProductController {
             Item item = createItem(category, name, description, startingPrice, itemId);
 
             // Lấy thời gian bắt đầu và kết thúc
-            LocalDateTime startDateTime = getDateTime(startDatePicker, startTimeField);
-
-            LocalDateTime endDateTime = getDateTime(endDatePicker, endTimeField);
-
-            if (!startDateTime.isAfter(LocalDateTime.now())) {
-                throw new IllegalArgumentException(
-                        "Thời gian bắt đầu phải ở tương lai."
-                );
-            }
-
-            if (!endDateTime.isAfter(startDateTime)) {
-                throw new IllegalArgumentException(
-                        "Thời gian kết thúc phải sau thời gian bắt đầu."
-                );
-            }
-
-            long startTime = startDateTime
-                    .atZone(java.time.ZoneId.systemDefault())
-                    .toInstant()
-                    .toEpochMilli();
-
-            long endTime = endDateTime
-                    .atZone(java.time.ZoneId.systemDefault())
-                    .toInstant()
-                    .toEpochMilli();
+            ZoneId zone = ZoneId.systemDefault();
+            SellerProductFormValidation.AuctionPeriod auctionPeriod =
+                    SellerProductFormValidation.validateAuctionPeriod(
+                            startDatePicker.getValue(), startTimeField.getText(),
+                            endDatePicker.getValue(), endTimeField.getText(),
+                            Instant.now(), zone);
+            long startTime = auctionPeriod.getStartTimeMillis();
+            long endTime = auctionPeriod.getEndTimeMillis();
 
             // Tạo phiên đấu giá
             boolean editingAuction = auctionBeingEdited != null;
@@ -477,36 +445,7 @@ public class SellerProductController {
 
     // Chuyển chuỗi thành số nguyên
     private int parseInteger(String value, String fieldName) {
-
-        try {
-            return Integer.parseInt(value.trim());
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException(
-                    fieldName + " phải là số nguyên hợp lệ."
-            );
-        }
-    }
-
-    // Ghép ngày và giờ thành LocalDateTime
-    private LocalDateTime getDateTime(
-            DatePicker datePicker,
-            TextField timeField
-    ) {
-
-        LocalDate date = datePicker.getValue();
-
-        if (date == null) {
-            throw new IllegalArgumentException(
-                    "Vui lòng chọn ngày đấu giá."
-            );
-        }
-
-        LocalTime time = LocalTime.parse(
-                timeField.getText().trim(),
-                timeFormatter
-        );
-
-        return LocalDateTime.of(date, time);
+        return SellerProductFormValidation.parseInteger(value, fieldName);
     }
 
     // Quay lại màn hình danh sách

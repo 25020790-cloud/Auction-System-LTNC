@@ -54,6 +54,43 @@ class FrontendFxmlContractTest {
         assertNotNull(detailView, "Auction detail navigation target must exist");
     }
 
+    @Test
+    void sellerFormExposesProductAndAuctionCreationActions() throws Exception {
+        URL formUrl = getClass().getResource("/client/views/seller/seller-product-view.fxml");
+        assertNotNull(formUrl, "Seller auction form must exist");
+        Document document = parse(formUrl);
+        String fxmlNamespace = document.getDocumentElement().lookupNamespaceURI("fx");
+
+        assertTrue(hasElementWithFxmlId(document, fxmlNamespace, "itemNameField"));
+        assertTrue(hasElementWithFxmlId(document, fxmlNamespace, "categoryComboBox"));
+        assertTrue(hasElementWithFxmlId(document, fxmlNamespace, "startingPriceField"));
+        assertTrue(hasElementWithFxmlId(document, fxmlNamespace, "startDatePicker"));
+        assertTrue(hasElementWithFxmlId(document, fxmlNamespace, "endDatePicker"));
+        assertTrue(hasAction(document, "#handleCreateAuction"));
+        assertTrue(hasAction(document, "#handleCancel"));
+    }
+
+    private boolean hasElementWithFxmlId(
+            Document document, String fxmlNamespace, String expectedId) {
+        NodeList elements = document.getElementsByTagName("*");
+        for (int index = 0; index < elements.getLength(); index++) {
+            if (expectedId.equals(getAttribute(elements.item(index), fxmlNamespace, "id"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasAction(Document document, String expectedAction) {
+        NodeList elements = document.getElementsByTagName("*");
+        for (int index = 0; index < elements.getLength(); index++) {
+            if (expectedAction.equals(getAttribute(elements.item(index), null, "onAction"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private Document parse(URL viewUrl) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);
