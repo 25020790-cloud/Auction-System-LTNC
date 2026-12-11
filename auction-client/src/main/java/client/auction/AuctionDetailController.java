@@ -630,6 +630,9 @@ public class AuctionDetailController {
                 if (response != null && response.isSuccess()) {
                     try {
                         latestAuction = fetchLatestAuction();
+                        if (latestAuction != null) {
+                            refreshError = null;
+                        }
                     } catch (IOException | ClassNotFoundException exception) {
                         refreshError = exception.getMessage();
                     }
