@@ -82,12 +82,13 @@
         <!--Ghi nhớ và quên mật khẩu-->
         <HBox alignment="CENTER_LEFT" maxWidth="Infinity">
             <CheckBox fx:id="rememberCheckBox"
-                      text="Ghi nhớ đăng nhập"
+                      text="Ghi nhớ tên đăng nhập"
                       styleClass="remember-check"/>
 
             <Region HBox.hgrow="ALWAYS"/>
 
             <Hyperlink text="Quên mật khẩu?"
+                       onAction="#handleForgotPassword"
                        styleClass="forgot-link"/>
         </HBox>
 

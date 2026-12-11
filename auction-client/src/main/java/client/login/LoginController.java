@@ -19,8 +19,11 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.image.ImageView;
 import javafx.stage.Stage;
 import java.io.IOException;
+import java.util.prefs.Preferences;
 
 public class LoginController {
+    private static final String REMEMBERED_USERNAME_KEY = "remembered-username";
+
     @FXML
     private TextField emailField;
 
@@ -49,6 +52,11 @@ public class LoginController {
 
     @FXML
     public void initialize() {
+        String rememberedUsername = loginPreferences().get(REMEMBERED_USERNAME_KEY, "");
+        if (!rememberedUsername.isBlank()) {
+            emailField.setText(rememberedUsername);
+            rememberCheckBox.setSelected(true);
+        }
         loginLeft.prefWidthProperty().bind(loginRoot.widthProperty().multiply(0.48));
         loginImage.fitWidthProperty().bind(loginRight.widthProperty().multiply(0.88));
         loginImage.fitHeightProperty().bind(loginRight.heightProperty().multiply(0.86));
@@ -73,6 +81,10 @@ public class LoginController {
 
         // Vô hiệu hóa nút trong khi đăng nhập
         loginButton.setDisable(true);
+        boolean rememberUsername = rememberCheckBox.isSelected();
+        if (!rememberUsername) {
+            loginPreferences().remove(REMEMBERED_USERNAME_KEY);
+        }
 
         // Xử lý giao tiếp mạng trên luồng nền
         Thread loginThread = new Thread(() -> {
@@ -127,6 +139,11 @@ public class LoginController {
                 }
 
                 UserView authenticatedUser = (UserView) response.getData();
+                if (rememberUsername) {
+                    loginPreferences().put(REMEMBERED_USERNAME_KEY, username.trim());
+                } else {
+                    loginPreferences().remove(REMEMBERED_USERNAME_KEY);
+                }
 
                 // Mở màn hình chính trên JavaFX Thread
                 Platform.runLater(() ->
@@ -223,6 +240,20 @@ public class LoginController {
                     "Không thể mở màn hình đăng ký: " + e.getMessage()
             );
         }
+    }
+
+    @FXML
+    private void handleForgotPassword() {
+        showAlert(
+                Alert.AlertType.INFORMATION,
+                "Quên mật khẩu",
+                "Ứng dụng chưa có quy trình xác minh email để đặt lại mật khẩu. "
+                        + "Vui lòng liên hệ người quản lý hệ thống để được hỗ trợ."
+        );
+    }
+
+    private Preferences loginPreferences() {
+        return Preferences.userNodeForPackage(LoginController.class);
     }
 
     private void showAlert(

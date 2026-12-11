@@ -46,6 +46,14 @@ class FrontendFxmlContractTest {
         }
     }
 
+    @Test
+    void auctionListDetailRouteResolvesToTheDetailView() {
+        URL detailView = AuctionListController.class.getResource(
+                AuctionListController.AUCTION_DETAIL_VIEW_RESOURCE);
+
+        assertNotNull(detailView, "Auction detail navigation target must exist");
+    }
+
     private Document parse(URL viewUrl) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);

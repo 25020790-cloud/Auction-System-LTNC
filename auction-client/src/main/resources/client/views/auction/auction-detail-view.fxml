@@ -253,7 +253,8 @@
                             <Separator/>
 
                             <!-- Khu vực đặt giá -->
-                            <VBox spacing="12"
+                            <VBox fx:id="biddingSection"
+                                  spacing="12"
                                   styleClass="bidding-section">
 
                                 <Label text="THAM GIA ĐẤU GIÁ"
@@ -304,6 +305,39 @@
                                     </placeholder>
                                 </ListView>
                             </VBox>
+
+                        </VBox>
+
+                        <VBox fx:id="autoBidSection"
+                              spacing="12"
+                              visible="false"
+                              managed="false"
+                              styleClass="bidding-section">
+
+                            <Label text="ĐẶT GIÁ TỰ ĐỘNG"
+                                   styleClass="section-title"/>
+
+                            <Label text="Đặt mức tối đa và bước tăng cho hệ thống tự đấu giá."
+                                   wrapText="true"
+                                   styleClass="secondary-text"/>
+
+                            <TextField fx:id="autoBidMaxAmountField"
+                                       promptText="Giá tối đa (VNĐ)"
+                                       styleClass="bid-input"/>
+
+                            <TextField fx:id="autoBidIncrementField"
+                                       promptText="Bước tăng mỗi lượt (VNĐ)"
+                                       styleClass="bid-input"/>
+
+                            <Label fx:id="autoBidMessageLabel"
+                                   wrapText="true"
+                                   styleClass="bid-message"/>
+
+                            <Button fx:id="autoBidButton"
+                                    text="ĐĂNG KÝ AUTO-BID"
+                                    onAction="#handleRegisterAutoBid"
+                                    maxWidth="Infinity"
+                                    styleClass="bid-button"/>
 
                         </VBox>
 

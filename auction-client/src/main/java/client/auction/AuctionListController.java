@@ -29,6 +29,9 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 public class AuctionListController {
+    static final String AUCTION_DETAIL_VIEW_RESOURCE =
+            "/client/views/auction/auction-detail-view.fxml";
+
     @FXML
     private TextField searchField;
 
@@ -145,18 +148,20 @@ public class AuctionListController {
         }
 
         Auction pushedAuction = (Auction) response.getData();
-        Platform.runLater(() -> {
-            refreshWalletFromAuction(pushedAuction);
-            for (int index = 0; index < auctionList.size(); index++) {
-                Auction currentAuction = auctionList.get(index);
-                if (currentAuction.getAuctionId().equals(pushedAuction.getAuctionId())) {
-                    auctionList.set(index, pushedAuction);
-                    updateStatistics();
-                    applyFilters();
-                    break;
-                }
+        Platform.runLater(() -> updateAuction(pushedAuction));
+    }
+
+    private void updateAuction(Auction updatedAuction) {
+        refreshWalletFromAuction(updatedAuction);
+        for (int index = 0; index < auctionList.size(); index++) {
+            Auction currentAuction = auctionList.get(index);
+            if (currentAuction.getAuctionId().equals(updatedAuction.getAuctionId())) {
+                auctionList.set(index, updatedAuction);
+                updateStatistics();
+                applyFilters();
+                break;
             }
-        });
+        }
     }
 
     private void refreshWalletFromAuction(Auction auction) {
@@ -445,6 +450,7 @@ public class AuctionListController {
         try {
             // Ngắt kết nối với Server
             if (auctionClientService != null) {
+                auctionClientService.removePushListener(pushListener);
                 auctionClientService.disconnect();
             }
 
@@ -477,7 +483,9 @@ public class AuctionListController {
             Parent listRoot = scene.getRoot();
 
             // Tải giao diện chi tiết phiên đấu giá
-            FXMLLoader loader = new FXMLLoader(getClass().getResource("/client/views/auction/auction-detail-view.fxml"));
+            FXMLLoader loader = new FXMLLoader(
+                    getClass().getResource(AUCTION_DETAIL_VIEW_RESOURCE)
+            );
 
             Parent detailRoot = loader.load();
 
@@ -488,6 +496,8 @@ public class AuctionListController {
             controller.setAuction(
                     auction,
                     auctionClientService,
+                    authenticatedUser,
+                    this::updateAuction,
                     () -> scene.setRoot(listRoot)
             );
 
@@ -534,6 +544,7 @@ public class AuctionListController {
             SellerProductController controller = loader.getController();
 
             controller.setSession(auctionClientService, authenticatedUser);
+            auctionClientService.removePushListener(pushListener);
 
             Stage stage = (Stage) auctionCards.getScene().getWindow();
 

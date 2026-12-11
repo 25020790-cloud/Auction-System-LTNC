@@ -4,8 +4,9 @@ import client.service.AuctionClientService;
 import ddc.server.model.Auction;
 import ddc.server.model.AuctionStatus;
 import ddc.server.model.Bid;
-import ddc.server.network.Response;
 import ddc.server.model.user.Bidder;
+import ddc.server.network.Response;
+import ddc.server.network.UserView;
 
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
@@ -23,6 +24,7 @@ import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.util.Duration;
 
+import java.io.IOException;
 import java.text.NumberFormat;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -63,6 +65,12 @@ public class AuctionDetailController {
     private VBox activeSection;
 
     @FXML
+    private VBox biddingSection;
+
+    @FXML
+    private VBox autoBidSection;
+
+    @FXML
     private VBox endedSection;
 
     @FXML
@@ -93,6 +101,18 @@ public class AuctionDetailController {
     private Button bidButton;
 
     @FXML
+    private TextField autoBidMaxAmountField;
+
+    @FXML
+    private TextField autoBidIncrementField;
+
+    @FXML
+    private Label autoBidMessageLabel;
+
+    @FXML
+    private Button autoBidButton;
+
+    @FXML
     private ListView<String> activeBidHistoryList;
 
     @FXML
@@ -115,6 +135,10 @@ public class AuctionDetailController {
 
     private AuctionClientService auctionClientService;
 
+    private UserView authenticatedUser;
+
+    private Consumer<Auction> auctionUpdateListener;
+
     private final Consumer<Response> pushListener = this::handleServerPush;
 
     private Runnable backAction;
@@ -131,6 +155,8 @@ public class AuctionDetailController {
     public void setAuction(
             Auction auction,
             AuctionClientService auctionClientService,
+            UserView authenticatedUser,
+            Consumer<Auction> auctionUpdateListener,
             Runnable backAction
     ) {
         if (this.auctionClientService != null) {
@@ -138,6 +164,8 @@ public class AuctionDetailController {
         }
         this.auction = auction;
         this.auctionClientService = auctionClientService;
+        this.authenticatedUser = authenticatedUser;
+        this.auctionUpdateListener = auctionUpdateListener;
         this.backAction = backAction;
 
         if (this.auctionClientService != null) {
@@ -158,9 +186,16 @@ public class AuctionDetailController {
         }
 
         Platform.runLater(() -> {
-            auction = pushedAuction;
-            displayAuctionDetails();
+            updateAuctionSnapshot(pushedAuction);
         });
+    }
+
+    private void updateAuctionSnapshot(Auction updatedAuction) {
+        auction = updatedAuction;
+        displayAuctionDetails();
+        if (auctionUpdateListener != null) {
+            auctionUpdateListener.accept(updatedAuction);
+        }
     }
 
     // HIỂN THỊ THÔNG TIN PHIÊN
@@ -250,6 +285,15 @@ public class AuctionDetailController {
 
         activeSection.setVisible(status == AuctionStatus.RUNNING);
         activeSection.setManaged(status == AuctionStatus.RUNNING);
+
+        boolean bidder = authenticatedUser != null
+                && "Bidder".equals(authenticatedUser.getRole());
+        biddingSection.setVisible(status == AuctionStatus.RUNNING && bidder);
+        biddingSection.setManaged(status == AuctionStatus.RUNNING && bidder);
+        boolean canRegisterAutoBid = bidder
+                && (status == AuctionStatus.OPEN || status == AuctionStatus.RUNNING);
+        autoBidSection.setVisible(canRegisterAutoBid);
+        autoBidSection.setManaged(canRegisterAutoBid);
 
         boolean ended = status == AuctionStatus.FINISHED
                 || status == AuctionStatus.PAID
@@ -436,6 +480,11 @@ public class AuctionDetailController {
     @FXML
     private void handlePlaceBid() {
 
+        if (authenticatedUser == null || !"Bidder".equals(authenticatedUser.getRole())) {
+            bidMessageLabel.setText("Chỉ tài khoản Bidder mới được đặt giá.");
+            return;
+        }
+
         String input = bidAmountField.getText();
 
         if (input == null || input.isBlank()) {
@@ -450,6 +499,11 @@ public class AuctionDetailController {
 
         } catch (NumberFormatException e) {
             bidMessageLabel.setText("Số tiền không hợp lệ.");
+            return;
+        }
+
+        if (!Double.isFinite(amount) || amount <= 0) {
+            bidMessageLabel.setText("Số tiền phải là số dương hợp lệ.");
             return;
         }
 
@@ -478,36 +532,41 @@ public class AuctionDetailController {
                         auction.getAuctionId(),
                         amount
                 );
+                Auction latestAuction = null;
+                String refreshError = "Không tìm thấy phiên đấu giá sau khi đặt giá.";
+                if (response != null && response.isSuccess()) {
+                    try {
+                        latestAuction = fetchLatestAuction();
+                    } catch (IOException | ClassNotFoundException exception) {
+                        refreshError = exception.getMessage();
+                    }
+                }
+                Auction refreshedAuction = latestAuction;
+                String snapshotError = refreshError;
 
                 Platform.runLater(() -> {
 
-                    if (response.isSuccess()) {
-
-                        bidMessageLabel.setText(
-                                "Đặt giá thành công!"
-                        );
-
+                    if (response != null && response.isSuccess()) {
                         bidAmountField.clear();
-
-                        // Cập nhật giá hiện tại theo dữ liệu Server trả về.
-                        if (response.getData() instanceof Number) {
-                            // Server trả về giá hiện tại.
-                            double newPrice =
-                                    ((Number) response.getData()).doubleValue();
-
-                            if (newPrice > auction.getCurrentPrice()) {
-                                auction.setCurrentPrice(newPrice);
-                            }
+                        if (refreshedAuction != null) {
+                            updateAuctionSnapshot(refreshedAuction);
+                            bidMessageLabel.setText("Đặt giá thành công. Lịch sử đã cập nhật.");
                         } else {
-                            auction.setCurrentPrice(amount);
+                            if (response.getData() instanceof Number) {
+                                double newPrice = ((Number) response.getData()).doubleValue();
+                                if (newPrice > auction.getCurrentPrice()) {
+                                    auction.setCurrentPrice(newPrice);
+                                }
+                            }
+                            updateCurrentPrice();
+                            bidMessageLabel.setText(
+                                    "Đặt giá thành công; chưa tải được lịch sử: "
+                                            + snapshotError);
                         }
-
-                        updateCurrentPrice();
-
                     } else {
-
                         bidMessageLabel.setText(
-                                response.getMessage()
+                                response == null ? "Server không phản hồi."
+                                        : response.getMessage()
                         );
                     }
 
@@ -530,6 +589,111 @@ public class AuctionDetailController {
 
         thread.setDaemon(true);
         thread.start();
+    }
+
+    @FXML
+    private void handleRegisterAutoBid() {
+        if (authenticatedUser == null || !"Bidder".equals(authenticatedUser.getRole())) {
+            autoBidMessageLabel.setText("Chỉ tài khoản Bidder mới được đăng ký Auto-Bid.");
+            return;
+        }
+
+        double maxBid;
+        double increment;
+        try {
+            maxBid = parsePositiveAmount(autoBidMaxAmountField.getText(), "Giá tối đa");
+            increment = parsePositiveAmount(autoBidIncrementField.getText(), "Bước tăng");
+        } catch (IllegalArgumentException exception) {
+            autoBidMessageLabel.setText(exception.getMessage());
+            return;
+        }
+
+        if (maxBid <= auction.getCurrentPrice()) {
+            autoBidMessageLabel.setText("Giá tối đa phải cao hơn giá hiện tại.");
+            return;
+        }
+        if (auctionClientService == null || !auctionClientService.isConnected()) {
+            autoBidMessageLabel.setText("Chưa kết nối đến Server.");
+            return;
+        }
+
+        autoBidButton.setDisable(true);
+        autoBidMessageLabel.setText("Đang đăng ký Auto-Bid...");
+        String auctionId = auction.getAuctionId();
+
+        Thread thread = new Thread(() -> {
+            try {
+                Response response = auctionClientService.registerAutoBid(
+                        auctionId, maxBid, increment);
+                Auction latestAuction = null;
+                String refreshError = "Không tìm thấy phiên đấu giá sau khi đăng ký.";
+                if (response != null && response.isSuccess()) {
+                    try {
+                        latestAuction = fetchLatestAuction();
+                    } catch (IOException | ClassNotFoundException exception) {
+                        refreshError = exception.getMessage();
+                    }
+                }
+                Auction refreshedAuction = latestAuction;
+                String snapshotError = refreshError;
+
+                Platform.runLater(() -> {
+                    autoBidButton.setDisable(false);
+                    if (response != null && response.isSuccess()) {
+                        autoBidMaxAmountField.clear();
+                        autoBidIncrementField.clear();
+                        if (refreshedAuction != null) {
+                            updateAuctionSnapshot(refreshedAuction);
+                        }
+                        int placedBids = response.getData() instanceof Number
+                                ? ((Number) response.getData()).intValue() : 0;
+                        String message = "Auto-Bid đã đăng ký. " + placedBids
+                                + " lượt giá tự động được đặt ngay.";
+                        if (snapshotError != null) {
+                            message += " Chưa thể làm mới lịch sử: " + snapshotError;
+                        }
+                        autoBidMessageLabel.setText(message);
+                    } else {
+                        autoBidMessageLabel.setText(response == null
+                                ? "Server không phản hồi."
+                                : response.getMessage());
+                    }
+                });
+            } catch (Exception exception) {
+                Platform.runLater(() -> {
+                    autoBidButton.setDisable(false);
+                    autoBidMessageLabel.setText("Lỗi đăng ký Auto-Bid: "
+                            + exception.getMessage());
+                });
+            }
+        }, "Register-Auto-Bid-Thread");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    private double parsePositiveAmount(String input, String fieldName) {
+        if (input == null || input.isBlank()) {
+            throw new IllegalArgumentException("Vui lòng nhập " + fieldName.toLowerCase() + ".");
+        }
+        try {
+            double amount = Double.parseDouble(input.trim());
+            if (!Double.isFinite(amount) || amount <= 0) {
+                throw new IllegalArgumentException(fieldName + " phải là số dương hợp lệ.");
+            }
+            return amount;
+        } catch (NumberFormatException exception) {
+            throw new IllegalArgumentException(fieldName + " không hợp lệ.");
+        }
+    }
+
+    private Auction fetchLatestAuction() throws IOException, ClassNotFoundException {
+        List<Auction> auctions = auctionClientService.getAllAuctions();
+        for (Auction latestAuction : auctions) {
+            if (auction.getAuctionId().equals(latestAuction.getAuctionId())) {
+                return latestAuction;
+            }
+        }
+        return null;
     }
 
 
