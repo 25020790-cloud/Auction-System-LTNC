@@ -127,15 +127,19 @@ class AuctionManagerTest {
                 new Seller("seller-start-" + suffix, "seller-start-" + suffix, "password", "seller@example.com"),
                 now + 100,
                 Long.MAX_VALUE);
+        Seller finishingSeller = new Seller(
+                "seller-finish-" + suffix,
+                "seller-finish-" + suffix,
+                "password",
+                "seller@example.com");
         Auction auctionThatFinishes = new Auction(
                 "finish-" + suffix,
                 new Electronics("item-finish-" + suffix, "Phone", "Test item", 100.0, "TestBrand", 12),
-                new Seller("seller-finish-" + suffix, "seller-finish-" + suffix, "password", "seller@example.com"),
+                finishingSeller,
                 now - 1_000,
                 now + 1_000);
 
-        // Phiên có lượt đặt giá sẽ kết thúc ở FINISHED; phiên hết hạn không có giá
-        // được kiểm tra riêng ở testExpiredAuctionWithoutBidsIsCanceled().
+        // A successful auction is automatically paid; an expired auction without bids is canceled.
         assertTrue(auctionThatFinishes.setStatus(AuctionStatus.RUNNING));
         Bidder finishingBidder = new Bidder(
                 "finishing-bidder-" + suffix,
@@ -155,7 +159,9 @@ class AuctionManagerTest {
         manager.startStatusChecker();
 
         awaitStatus(auctionThatStarts, AuctionStatus.RUNNING);
-        awaitStatus(auctionThatFinishes, AuctionStatus.FINISHED);
+        awaitStatus(auctionThatFinishes, AuctionStatus.PAID);
+        assertEquals(850.0, finishingBidder.getBalance());
+        assertEquals(100_000_150.0, finishingSeller.getBalance());
     }
 
     @Test
