@@ -79,16 +79,19 @@ class MultiClientIntegrationTest {
                     new Request(Request.Action.LOGIN,
                             new Request.Credentials("seller_e2e", "pass123"))).isSuccess());
 
+            long startTime = System.currentTimeMillis() + 200L;
             Auction auction = new Auction(
                     auctionId,
                     new Electronics("item-e2e", "Gaming Laptop", "RTX GPU",
                             STARTING_PRICE, "Asus", 24),
-                    seller);
-            auction.setStatus(AuctionStatus.RUNNING);
+                    seller,
+                    startTime,
+                    startTime + 60_000L);
             Response createResp = sellerClient.sendAndWaitForReply(
                     new Request(Request.Action.CREATE_AUCTION, auction));
             assertTrue(createResp.isSuccess());
             assertEquals(auctionId, createResp.getData());
+            awaitAuctionRunning(auctionId);
 
             List<TestClient> bidderClients = new ArrayList<>();
             ExecutorService bidPool = Executors.newFixedThreadPool(bidderCount);
@@ -192,14 +195,17 @@ class MultiClientIntegrationTest {
                     new Request(Request.Action.LOGIN,
                             new Request.Credentials("seller_dc", "pass123"))).isSuccess());
 
+            long startTime = System.currentTimeMillis() + 200L;
             Auction auction = new Auction(
                     auctionId,
                     new Electronics("item-dc", "Headphones", "Noise cancelling",
                             STARTING_PRICE, "Sony", 12),
-                    seller);
-            auction.setStatus(AuctionStatus.RUNNING);
+                    seller,
+                    startTime,
+                    startTime + 60_000L);
             assertTrue(sellerClient.sendAndWaitForReply(
                     new Request(Request.Action.CREATE_AUCTION, auction)).isSuccess());
+            awaitAuctionRunning(auctionId);
 
             TestClient bidderA = new TestClient();
             assertTrue(bidderA.sendAndWaitForReply(
@@ -271,14 +277,17 @@ class MultiClientIntegrationTest {
                     new Request(Request.Action.LOGIN,
                             new Request.Credentials("seller_ps", "pass123"))).isSuccess());
 
+            long startTime = System.currentTimeMillis() + 200L;
             Auction auction = new Auction(
                     auctionId,
                     new Electronics("item-ps", "Mechanical Keyboard", "Hot-swap",
                             STARTING_PRICE, "Keychron", 12),
-                    seller);
-            auction.setStatus(AuctionStatus.RUNNING);
+                    seller,
+                    startTime,
+                    startTime + 60_000L);
             assertTrue(sellerClient.sendAndWaitForReply(
                     new Request(Request.Action.CREATE_AUCTION, auction)).isSuccess());
+            awaitAuctionRunning(auctionId);
 
             assertTrue(bidderClient.sendAndWaitForReply(
                     new Request(Request.Action.REGISTER, bidder)).isSuccess());
@@ -333,14 +342,17 @@ class MultiClientIntegrationTest {
                     new Request(Request.Action.LOGIN,
                             new Request.Credentials("seller_bak", "pass123"))).isSuccess());
 
+            long startTime = System.currentTimeMillis() + 200L;
             Auction auction = new Auction(
                     auctionId,
                     new Electronics("item-bak", "Studio Monitor", "4K IPS",
                             STARTING_PRICE, "Dell", 36),
-                    seller);
-            auction.setStatus(AuctionStatus.RUNNING);
+                    seller,
+                    startTime,
+                    startTime + 60_000L);
             assertTrue(sellerClient.sendAndWaitForReply(
                     new Request(Request.Action.CREATE_AUCTION, auction)).isSuccess());
+            awaitAuctionRunning(auctionId);
 
             assertTrue(bidderClient.sendAndWaitForReply(
                     new Request(Request.Action.REGISTER, bidder)).isSuccess());
@@ -449,6 +461,18 @@ class MultiClientIntegrationTest {
             }
         }
         throw new IllegalStateException("AuctionServer failed to bind port " + SERVER_PORT);
+    }
+
+    private void awaitAuctionRunning(String auctionId) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+        while (System.nanoTime() < deadline) {
+            Auction auction = manager.getAuctionById(auctionId);
+            if (auction != null && auction.getStatus() == AuctionStatus.RUNNING) {
+                return;
+            }
+            Thread.sleep(25L);
+        }
+        throw new AssertionError("Auction did not enter RUNNING: " + auctionId);
     }
 
     private void awaitExecutorShutdown(Object target, int depth) throws Exception {

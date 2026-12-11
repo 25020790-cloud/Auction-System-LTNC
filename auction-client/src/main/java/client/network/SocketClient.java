@@ -121,7 +121,7 @@ public class SocketClient {
         }
     }
 
-    /** Registers a callback for asynchronous PUSH_BID_UPDATE/PUSH_AUCTION_CLOSED events. */
+    /** Registers a callback for asynchronous auction update and close events. */
     public void addPushListener(Consumer<Response> listener) {
         pushListeners.add(Objects.requireNonNull(listener, "listener cannot be null"));
     }

@@ -93,7 +93,10 @@ public class Auction extends AuctionSubject  implements Serializable {
     public boolean placeBid(Bid newBid) throws InvalidBidException, AuctionClosedException{
         lock.lock();
         try {
-            if (status != AuctionStatus.RUNNING) {
+            long currentTime = System.currentTimeMillis();
+            if (status != AuctionStatus.RUNNING
+                    || currentTime < startTime
+                    || currentTime >= endTime) {
                 throw new AuctionClosedException("Phiên đấu giá đã đóng hoặc chưa bắt đầu.");
             }
 
