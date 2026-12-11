@@ -4,6 +4,7 @@ import client.auction.AuctionListController;
 import client.service.AuctionClientService;
 import client.service.AuthService;
 import ddc.server.network.Response;
+import ddc.server.network.UserView;
 import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
@@ -82,7 +83,8 @@ public class LoginController {
                     return;
                 }
 
-                Platform.runLater(this::openAuctionScreen);
+                UserView currentUser = (UserView) response.getData();
+                Platform.runLater(() -> openAuctionScreen(currentUser));
             } catch (IOException | ClassNotFoundException exception) {
                 auctionClientService.disconnect();
                 showLoginError("Không thể đăng nhập vào Server: " + exception.getMessage());
@@ -92,12 +94,13 @@ public class LoginController {
         loginThread.start();
     }
 
-    private void openAuctionScreen() {
+    private void openAuctionScreen(UserView currentUser) {
         try {
             FXMLLoader loader = new FXMLLoader(
                     getClass().getResource("/client/views/auction/auction-view.fxml"));
             Parent root = loader.load();
             AuctionListController controller = loader.getController();
+            controller.setCurrentUser(currentUser);
             controller.setAuctionClientService(auctionClientService);
 
             Stage stage = (Stage) loginButton.getScene().getWindow();

@@ -1,5 +1,7 @@
 package ddc.server.network;
 
+import ddc.server.model.user.Bidder;
+import ddc.server.model.user.Seller;
 import ddc.server.model.user.User;
 
 import java.io.Serializable;
@@ -13,6 +15,7 @@ public final class UserView implements Serializable {
     private final String email;
     private final String role;
     private final boolean active;
+    private final Double walletBalance;
 
     private UserView(User user) {
         this.userId = user.getUserId();
@@ -20,6 +23,13 @@ public final class UserView implements Serializable {
         this.email = user.getEmail();
         this.role = user.getClass().getSimpleName();
         this.active = user.isActive();
+        if (user instanceof Bidder) {
+            walletBalance = ((Bidder) user).getBalance();
+        } else if (user instanceof Seller) {
+            walletBalance = ((Seller) user).getBalance();
+        } else {
+            walletBalance = null;
+        }
     }
 
     public static UserView from(User user) {
@@ -47,5 +57,10 @@ public final class UserView implements Serializable {
 
     public boolean isActive() {
         return active;
+    }
+
+    /** Returns the authenticated user's wallet, or null for roles without a wallet. */
+    public Double getWalletBalance() {
+        return walletBalance;
     }
 }

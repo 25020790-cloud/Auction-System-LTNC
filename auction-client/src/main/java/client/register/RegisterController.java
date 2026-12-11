@@ -88,7 +88,7 @@ public class RegisterController {
         User user;
 
         if (bidderRadio.isSelected()) {
-            user = new Bidder(userId, username, password, email, 0);
+            user = new Bidder(userId, username, password, email);
         } else {
             user = new Seller(userId, username, password, email);
         }

@@ -7,7 +7,11 @@ public class Bidder extends User {
     
     public Bidder(String userId, String userName, String password, String email, double balance) {
         super(userId, userName, password, email);
-        this.balance = balance;
+        setBalance(balance);
+    }
+
+    public Bidder(String userId, String userName, String password, String email) {
+        this(userId, userName, password, email, INITIAL_WALLET_BALANCE);
     }
 
     // getters and setters for balance
@@ -15,13 +19,24 @@ public class Bidder extends User {
         return balance;
     }
     public void setBalance(double balance) {
+        if (!Double.isFinite(balance) || balance < 0) {
+            throw new IllegalArgumentException("Wallet balance must be a non-negative finite number");
+        }
         this.balance = balance;
     }
 
     // ham nap them tien vao tai khoan
     public void addBalance(double amount){
         if (amount > 0) {
-            this.balance += amount;
+            setBalance(this.balance + amount);
         }
+    }
+
+    public boolean withdraw(double amount) {
+        if (!Double.isFinite(amount) || amount <= 0 || amount > balance) {
+            return false;
+        }
+        balance -= amount;
+        return true;
     }
 }

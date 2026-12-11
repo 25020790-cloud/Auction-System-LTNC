@@ -10,6 +10,7 @@ import ddc.server.observer.AuctionSubject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
 import java.time.Duration;
@@ -30,6 +31,7 @@ public class Auction extends AuctionSubject  implements Serializable {
     private Seller seller;
     private double currentPrice;
     private AuctionStatus status;
+    private boolean paymentSettled;
     private List<Bid> bidHistory;
     private List<AutoBidConfig> autoBidConfigs;
     
@@ -74,6 +76,9 @@ public class Auction extends AuctionSubject  implements Serializable {
         if (autoBidConfigs == null) {
             autoBidConfigs = new ArrayList<>();
         }
+        if (status == AuctionStatus.PAID) {
+            paymentSettled = true;
+        }
     }
 
     private void writeObject(ObjectOutputStream out) throws IOException {
@@ -98,6 +103,10 @@ public class Auction extends AuctionSubject  implements Serializable {
 
             if (isSeller(newBid)) {
                 throw new InvalidBidException("Người bán không thể tự đặt giá sản phẩm của mình.");
+            }
+
+            if (newBid.getAmount() > newBid.getBidder().getBalance()) {
+                throw new InvalidBidException("Số dư ví không đủ để đặt mức giá này.");
             }
 
             if (!Double.isFinite(newBid.getAmount()) || newBid.getAmount() <= 0) {
@@ -148,9 +157,51 @@ public class Auction extends AuctionSubject  implements Serializable {
 
             if (allowed) {
                 status = newStatus;
+                if (newStatus == AuctionStatus.PAID) {
+                    paymentSettled = true;
+                }
                 notifyObservers(this, null);
             }
             return allowed;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Restores FINISHED after a wallet transfer could not be persisted. */
+    public boolean rollbackPaidStatus() {
+        lock.lock();
+        try {
+            if (status != AuctionStatus.PAID) {
+                return false;
+            }
+            status = AuctionStatus.FINISHED;
+            notifyObservers(this, null);
+            return true;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Reverts the payment marker when its wallet transfer could not be persisted. */
+    public boolean rollbackPaymentSettlement() {
+        lock.lock();
+        try {
+            if (status != AuctionStatus.FINISHED || !paymentSettled) {
+                return false;
+            }
+            paymentSettled = false;
+            notifyObservers(this, null);
+            return true;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public boolean isPaymentSettled() {
+        lock.lock();
+        try {
+            return paymentSettled;
         } finally {
             lock.unlock();
         }
@@ -236,6 +287,39 @@ public class Auction extends AuctionSubject  implements Serializable {
         lock.lock();
         try {
             return new ArrayList<>(autoBidConfigs);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Reconnects deserialized auction references to the manager's canonical user objects. */
+    public void rebindUsers(Map<String, User> usersById) {
+        lock.lock();
+        try {
+            User canonicalSeller = seller == null ? null : usersById.get(seller.getUserId());
+            if (canonicalSeller instanceof Seller) {
+                seller = (Seller) canonicalSeller;
+            }
+            for (Bid bid : bidHistory) {
+                if (bid.getBidder() != null) {
+                    User canonicalBidder = usersById.get(bid.getBidder().getUserId());
+                    if (canonicalBidder instanceof Bidder) {
+                        bid.setBidder((Bidder) canonicalBidder);
+                    }
+                }
+            }
+            List<AutoBidConfig> reboundConfigs = new ArrayList<>();
+            for (AutoBidConfig config : autoBidConfigs) {
+                User canonicalBidder = config.getBidder() == null
+                        ? null : usersById.get(config.getBidder().getUserId());
+                if (canonicalBidder instanceof Bidder) {
+                    reboundConfigs.add(new AutoBidConfig((Bidder) canonicalBidder,
+                            config.getMaxBid(), config.getIncrement(), config.getRegisteredAt()));
+                } else {
+                    reboundConfigs.add(config);
+                }
+            }
+            autoBidConfigs = reboundConfigs;
         } finally {
             lock.unlock();
         }

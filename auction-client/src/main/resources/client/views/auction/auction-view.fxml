@@ -40,8 +40,14 @@
 
                 <Region HBox.hgrow="ALWAYS"/>
 
-                <Label text="Xin chào, Người dùng"
-                       styleClass="user-label"/>
+                <VBox alignment="CENTER_RIGHT" spacing="3">
+                    <Label fx:id="userLabel"
+                           text="Xin chào, Người dùng"
+                           styleClass="header-label"/>
+                    <Label fx:id="walletLabel"
+                           text=""
+                           styleClass="wallet-label"/>
+                </VBox>
 
                 <Button text="Đăng xuất"
                         styleClass="logout-button"

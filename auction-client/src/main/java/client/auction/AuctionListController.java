@@ -4,7 +4,9 @@ import client.service.AuctionClientService;
 import ddc.server.model.Auction;
 import ddc.server.model.AuctionStatus;
 import ddc.server.model.item.Item;
+import ddc.server.model.user.Bidder;
 import ddc.server.network.Response;
+import ddc.server.network.UserView;
 
 import javafx.application.Platform;
 import javafx.fxml.FXML;
@@ -51,6 +53,12 @@ public class AuctionListController {
     private Label emptyLabel;
 
     @FXML
+    private Label userLabel;
+
+    @FXML
+    private Label walletLabel;
+
+    @FXML
     private ComboBox<String> categoryComboBox;
 
     @FXML
@@ -64,6 +72,7 @@ public class AuctionListController {
 
     // Service giao tiếp với Server, được truyền từ LoginController sau khi đăng nhập.
     private AuctionClientService auctionClientService;
+    private UserView currentUser;
     private boolean initialized;
     private final Consumer<Response> pushListener = this::handleServerPush;
 
@@ -93,6 +102,16 @@ public class AuctionListController {
         if (initialized) {
             loadAuctionsFromServer();
         }
+    }
+
+    /** Displays the signed-in user's name and wallet balance in the header. */
+    public void setCurrentUser(UserView user) {
+        currentUser = user;
+        if (user == null) {
+            return;
+        }
+        userLabel.setText("Xin chào, " + user.getUserName());
+        updateWalletLabel(user.getWalletBalance());
     }
 
     // Lấy dữ liệu phiên đấu giá từ Server
@@ -148,6 +167,7 @@ public class AuctionListController {
 
         Auction pushedAuction = (Auction) response.getData();
         Platform.runLater(() -> {
+            refreshWalletFromAuction(pushedAuction);
             for (int index = 0; index < auctionList.size(); index++) {
                 Auction currentAuction = auctionList.get(index);
                 if (currentAuction.getAuctionId().equals(pushedAuction.getAuctionId())) {
@@ -158,6 +178,33 @@ public class AuctionListController {
                 }
             }
         });
+    }
+
+    private void refreshWalletFromAuction(Auction auction) {
+        if (currentUser == null || (auction.getStatus() != AuctionStatus.FINISHED
+                && auction.getStatus() != AuctionStatus.PAID)) {
+            return;
+        }
+        if ("Seller".equals(currentUser.getRole())
+                && auction.getSeller() != null
+                && currentUser.getUserId().equals(auction.getSeller().getUserId())) {
+            updateWalletLabel(auction.getSeller().getBalance());
+            return;
+        }
+        if ("Bidder".equals(currentUser.getRole()) && !auction.getBidHistory().isEmpty()) {
+            Bidder winner = auction.getBidHistory().get(auction.getBidHistory().size() - 1).getBidder();
+            if (winner != null && currentUser.getUserId().equals(winner.getUserId())) {
+                updateWalletLabel(winner.getBalance());
+            }
+        }
+    }
+
+    private void updateWalletLabel(Double balance) {
+        if (balance == null) {
+            walletLabel.setText("");
+            return;
+        }
+        walletLabel.setText("Ví: " + currencyFormat.format(balance) + " VNĐ");
     }
 
     // Cập nhật danh sách danh mục từ dữ liệu Server

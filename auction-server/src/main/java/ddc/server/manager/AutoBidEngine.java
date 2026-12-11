@@ -10,43 +10,39 @@ import ddc.server.model.user.Bidder;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.PriorityQueue;
 import java.util.UUID;
+import java.util.function.ToDoubleFunction;
 
 /** Places automatic bids in max-bid and registration-time priority order. */
 public class AutoBidEngine {
 
-    private static final Comparator<AutoBidConfig> CONFIG_PRIORITY =
-            Comparator.comparingDouble(AutoBidConfig::getMaxBid)
-                    .reversed()
-                    .thenComparing(AutoBidConfig::getRegisteredAt)
-                    .thenComparing(config -> config.getBidder().getUserId(),
-                            Comparator.nullsLast(String::compareTo));
-
     /** Applies automatic bids until no configured bidder can exceed the current price. */
     public int processAuction(Auction auction) {
+        return processAuction(auction, Bidder::getBalance);
+    }
+
+    /** Applies automatic bids using funds left after commitments in other auctions. */
+    public int processAuction(Auction auction, ToDoubleFunction<Bidder> availableFunds) {
         if (auction == null || auction.getStatus() != AuctionStatus.RUNNING) {
             return 0;
         }
 
-        PriorityQueue<AutoBidConfig> priorityQueue =
-                new PriorityQueue<>(CONFIG_PRIORITY);
-        priorityQueue.addAll(auction.getAutoBidConfigs());
-        List<AutoBidConfig> configs = new ArrayList<>(priorityQueue);
+        List<AutoBidConfig> configs = auction.getAutoBidConfigs();
         int automaticBidCount = 0;
 
         while (auction.getStatus() == AuctionStatus.RUNNING) {
             Bid currentBid = getCurrentBid(auction);
-            AutoBidConfig config = findNextConfig(auction, currentBid, configs);
+            AutoBidConfig config = findNextConfig(auction, currentBid, configs, availableFunds);
             if (config == null) {
                 break;
             }
 
             double currentPrice = auction.getCurrentPrice();
-            double nextAmount = calculateNextAmount(config, currentPrice, configs);
+            double nextAmount = calculateNextAmount(config, currentPrice, configs,
+                    availableFunds.applyAsDouble(config.getBidder()), availableFunds);
             if (nextAmount <= currentPrice) {
                 break;
             }
@@ -71,8 +67,13 @@ public class AutoBidEngine {
     }
 
     private AutoBidConfig findNextConfig(Auction auction, Bid currentBid,
-            List<AutoBidConfig> configs) {
-        PriorityQueue<AutoBidConfig> priorityQueue = new PriorityQueue<>(CONFIG_PRIORITY);
+            List<AutoBidConfig> configs, ToDoubleFunction<Bidder> availableFunds) {
+        PriorityQueue<AutoBidConfig> priorityQueue = new PriorityQueue<>(
+                Comparator.comparingDouble((AutoBidConfig config) -> effectiveLimit(config, availableFunds))
+                        .reversed()
+                        .thenComparing(AutoBidConfig::getRegisteredAt)
+                        .thenComparing(config -> config.getBidder().getUserId(),
+                                Comparator.nullsLast(String::compareTo)));
         priorityQueue.addAll(configs);
 
         while (!priorityQueue.isEmpty()) {
@@ -80,8 +81,8 @@ public class AutoBidEngine {
             Bidder bidder = config.getBidder();
             if (!bidder.isActive() || auction.isSeller(bidder)
                     || isCurrentLeader(currentBid, bidder)
-                    || config.getMaxBid() <= auction.getCurrentPrice()
-                    || hasEarlierEqualLimit(config, configs)) {
+                    || effectiveLimit(config, availableFunds) <= auction.getCurrentPrice()
+                    || hasEarlierEqualLimit(config, configs, availableFunds)) {
                 continue;
             }
             return config;
@@ -90,19 +91,22 @@ public class AutoBidEngine {
     }
 
     private double calculateNextAmount(AutoBidConfig config, double currentPrice,
-            List<AutoBidConfig> configs) {
+            List<AutoBidConfig> configs, double availableFunds,
+            ToDoubleFunction<Bidder> availableFundsForBidder) {
         double nextAmount = currentPrice + config.getIncrement();
         double nextCompetingLimit = configs.stream()
                 .filter(other -> other != config
-                        && other.getMaxBid() < config.getMaxBid()
+                        && effectiveLimit(other, availableFundsForBidder)
+                                < effectiveLimit(config, availableFundsForBidder)
                         && other.getBidder().isActive())
-                .mapToDouble(AutoBidConfig::getMaxBid)
+                .mapToDouble(other -> effectiveLimit(other, availableFundsForBidder))
                 .max()
                 .orElse(currentPrice);
         if (nextCompetingLimit > currentPrice) {
             nextAmount = Math.max(nextAmount, nextCompetingLimit + config.getIncrement());
         }
-        return Math.min(nextAmount, config.getMaxBid());
+        double effectiveLimit = Math.min(config.getMaxBid(), Math.max(0, availableFunds));
+        return Math.min(nextAmount, effectiveLimit);
     }
 
     private Bid getCurrentBid(Auction auction) {
@@ -119,12 +123,18 @@ public class AutoBidEngine {
         return currentBidderId != null && currentBidderId.equals(configuredBidderId);
     }
 
-    private boolean hasEarlierEqualLimit(AutoBidConfig config, List<AutoBidConfig> configs) {
+    private boolean hasEarlierEqualLimit(AutoBidConfig config, List<AutoBidConfig> configs,
+            ToDoubleFunction<Bidder> availableFunds) {
         return configs.stream().anyMatch(other -> other != config
-                && Double.compare(other.getMaxBid(), config.getMaxBid()) == 0
+                && Double.compare(effectiveLimit(other, availableFunds),
+                        effectiveLimit(config, availableFunds)) == 0
                 && (other.getRegisteredAt().isBefore(config.getRegisteredAt())
                 || (other.getRegisteredAt().equals(config.getRegisteredAt())
                 && compareBidderIds(other, config) < 0)));
+    }
+
+    private double effectiveLimit(AutoBidConfig config, ToDoubleFunction<Bidder> availableFunds) {
+        return Math.min(config.getMaxBid(), Math.max(0, availableFunds.applyAsDouble(config.getBidder())));
     }
 
     private int compareBidderIds(AutoBidConfig first, AutoBidConfig second) {
