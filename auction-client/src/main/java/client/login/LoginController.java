@@ -197,9 +197,11 @@ public class LoginController {
 
             Stage stage = (Stage) loginButton.getScene().getWindow();
 
+            stage.setMaximized(false);
             stage.setScene(scene);
             stage.setTitle("Auction System");
-            stage.setMaximized(true);
+            stage.sizeToScene();
+            Platform.runLater(() -> stage.setMaximized(true));
 
         } catch (IOException e) {
 

@@ -4,6 +4,7 @@
 <?import java.util.*?>
 <?import javafx.scene.*?>
 <?import javafx.scene.control.*?>
+<?import javafx.scene.image.ImageView?>
 <?import javafx.scene.layout.*?>
 
 <?import javafx.geometry.Insets?>
@@ -11,12 +12,15 @@
       xmlns:fx="http://javafx.com/fxml"
       fx:controller="client.seller.SellerProductController"
       spacing="0"
+      maxWidth="Infinity"
+      maxHeight="Infinity"
       stylesheets="@../../style/seller-product-style.css">
 
     <children>
         <!-- HEADER -->
         <HBox alignment="CENTER_LEFT"
               spacing="15"
+              maxWidth="Infinity"
               styleClass="page-header">
 
             <VBox spacing="5">
@@ -34,6 +38,9 @@
         <!-- FORM CONTENT -->
         <ScrollPane fitToWidth="true"
                     hbarPolicy="NEVER"
+                    maxWidth="Infinity"
+                    maxHeight="Infinity"
+                    VBox.vgrow="ALWAYS"
                     styleClass="form-scroll">
 
             <content>
@@ -80,6 +87,42 @@
                                       promptText="Chọn danh mục sản phẩm"
                                       maxWidth="Infinity"
                                       styleClass="form-input"/>
+                        </VBox>
+
+                        <VBox spacing="8">
+                            <Label text="Ảnh sản phẩm"
+                                   styleClass="field-label"/>
+
+                            <StackPane prefHeight="220"
+                                       maxWidth="Infinity"
+                                       styleClass="image-preview-container">
+                                <ImageView fx:id="imagePreviewView"
+                                           fitWidth="560"
+                                           fitHeight="210"
+                                           preserveRatio="true"
+                                           smooth="true"
+                                           visible="false"
+                                           managed="false"/>
+                                <Label fx:id="imagePlaceholderLabel"
+                                       text="Chưa có ảnh xem trước"
+                                       styleClass="image-placeholder"/>
+                            </StackPane>
+
+                            <HBox alignment="CENTER_LEFT" spacing="10">
+                                <Button text="Chọn ảnh"
+                                        onAction="#handleChooseImage"
+                                        styleClass="cancel-button"/>
+                                <Button text="Gỡ ảnh"
+                                        onAction="#handleClearImage"
+                                        styleClass="cancel-button"/>
+                                <Label fx:id="imageFileNameLabel"
+                                       text="Chưa chọn ảnh (không bắt buộc)"
+                                       wrapText="true"
+                                       styleClass="field-hint"
+                                       HBox.hgrow="ALWAYS"/>
+                            </HBox>
+                            <Label text="PNG, JPG, GIF hoặc BMP; dung lượng tối đa 5 MB."
+                                   styleClass="field-hint"/>
                         </VBox>
 
                     </VBox>
@@ -258,7 +301,7 @@
                             </HBox>
                         </VBox>
 
-                        <Label text="Nhập thời gian theo định dạng 24 giờ, ví dụ 09:30."
+                        <Label text="Ngày theo định dạng dd/MM/yyyy; giờ 24h, ví dụ 09:30."
                                styleClass="field-hint"/>
 
                     </VBox>

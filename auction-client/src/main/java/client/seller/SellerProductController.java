@@ -19,16 +19,22 @@ import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
 import javafx.scene.layout.VBox;
+import javafx.stage.FileChooser;
 import javafx.stage.Stage;
+import javafx.util.StringConverter;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.Locale;
 import java.util.UUID;
 
 public class SellerProductController {
@@ -37,6 +43,9 @@ public class SellerProductController {
     @FXML private TextField itemNameField;
     @FXML private TextArea descriptionArea;
     @FXML private ComboBox<String> categoryComboBox;
+    @FXML private ImageView imagePreviewView;
+    @FXML private Label imageFileNameLabel;
+    @FXML private Label imagePlaceholderLabel;
 
     // Thông tin nghệ thuật
     @FXML private VBox artFields;
@@ -71,7 +80,10 @@ public class SellerProductController {
     private AuctionClientService auctionClientService;
     private UserView authenticatedUser;
     private Auction auctionBeingEdited;
+    private byte[] selectedImageData;
 
+    private final DateTimeFormatter dateFormatter =
+            DateTimeFormatter.ofPattern("dd/MM/uuuu", Locale.ROOT);
     private final DateTimeFormatter timeFormatter =
             DateTimeFormatter.ofPattern("HH:mm");
 
@@ -88,11 +100,46 @@ public class SellerProductController {
         // Khi chọn danh mục, hiển thị thông tin tương ứng
         categoryComboBox.setOnAction(event -> updateCategoryFields());
 
-        // Giá trị mặc định cho thời gian
-        startTimeField.setText("09:00");
-        endTimeField.setText("17:00");
+        configureDatePicker(startDatePicker);
+        configureDatePicker(endDatePicker);
+
+        // Mặc định chọn thời gian trong tương lai để Seller có thể tạo phiên ngay.
+        ZoneId zone = ZoneId.systemDefault();
+        LocalDateTime defaultStart = LocalDateTime.now(zone)
+                .plusMinutes(15)
+                .withSecond(0)
+                .withNano(0);
+        LocalDateTime defaultEnd = defaultStart.plusHours(1);
+        setAuctionDateTime(startDatePicker, startTimeField, defaultStart);
+        setAuctionDateTime(endDatePicker, endTimeField, defaultEnd);
 
         messageLabel.setText("");
+    }
+
+    private void configureDatePicker(DatePicker datePicker) {
+        datePicker.setPromptText("dd/MM/yyyy");
+        datePicker.setConverter(new StringConverter<LocalDate>() {
+            @Override
+            public String toString(LocalDate date) {
+                return date == null ? "" : dateFormatter.format(date);
+            }
+
+            @Override
+            public LocalDate fromString(String value) {
+                if (value == null || value.trim().isEmpty()) {
+                    return null;
+                }
+                return LocalDate.parse(value.trim(), dateFormatter);
+            }
+        });
+    }
+
+    private void setAuctionDateTime(
+            DatePicker datePicker,
+            TextField timeField,
+            LocalDateTime dateTime) {
+        datePicker.setValue(dateTime.toLocalDate());
+        timeField.setText(dateTime.format(timeFormatter));
     }
 
     // Nhận kết nối và tài khoản từ màn hình trước
@@ -116,6 +163,9 @@ public class SellerProductController {
         createButton.setText("LƯU THAY ĐỔI");
 
         Item item = auction.getItem();
+        selectedImageData = item.getImageData();
+        updateImagePreview(selectedImageData,
+                selectedImageData == null ? null : "Ảnh hiện tại của sản phẩm");
         itemNameField.setText(item.getName());
         descriptionArea.setText(item.getDescription());
         startingPriceField.setText(String.valueOf(item.getStartingPrice()));
@@ -150,6 +200,70 @@ public class SellerProductController {
         startTimeField.setText(startDateTime.format(timeFormatter));
         endDatePicker.setValue(endDateTime.toLocalDate());
         endTimeField.setText(endDateTime.format(timeFormatter));
+    }
+
+    @FXML
+    private void handleChooseImage() {
+        FileChooser fileChooser = new FileChooser();
+        fileChooser.setTitle("Chọn ảnh sản phẩm");
+        fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(
+                "Tệp ảnh (PNG, JPG, GIF, BMP)", "*.png", "*.jpg", "*.jpeg", "*.gif", "*.bmp"));
+
+        Stage stage = (Stage) itemNameField.getScene().getWindow();
+        java.io.File file = fileChooser.showOpenDialog(stage);
+        if (file == null) {
+            return;
+        }
+
+        try {
+            byte[] imageData = SellerProductFormValidation.readImage(file.toPath());
+            Image preview = new Image(
+                    new ByteArrayInputStream(imageData), 560, 300, true, true);
+            if (preview.isError() || preview.getWidth() <= 0 || preview.getHeight() <= 0) {
+                throw new IllegalArgumentException("Tệp đã chọn không phải ảnh hợp lệ.");
+            }
+
+            selectedImageData = imageData;
+            updateImagePreview(imageData, file.getName());
+        } catch (IOException exception) {
+            showImageError("Không thể đọc tệp ảnh: " + exception.getMessage());
+        } catch (IllegalArgumentException exception) {
+            showImageError(exception.getMessage());
+        }
+    }
+
+    @FXML
+    private void handleClearImage() {
+        selectedImageData = null;
+        updateImagePreview(null, null);
+    }
+
+    private void updateImagePreview(byte[] imageData, String fileName) {
+        if (imageData == null) {
+            imagePreviewView.setImage(null);
+            imagePreviewView.setVisible(false);
+            imagePreviewView.setManaged(false);
+            imagePlaceholderLabel.setVisible(true);
+            imagePlaceholderLabel.setManaged(true);
+            imageFileNameLabel.setText("Chưa chọn ảnh (không bắt buộc)");
+            return;
+        }
+
+        Image image = new Image(new ByteArrayInputStream(imageData), 560, 300, true, true);
+        imagePreviewView.setImage(image);
+        imagePreviewView.setVisible(true);
+        imagePreviewView.setManaged(true);
+        imagePlaceholderLabel.setVisible(false);
+        imagePlaceholderLabel.setManaged(false);
+        imageFileNameLabel.setText(fileName == null ? "Đã chọn ảnh sản phẩm" : fileName);
+    }
+
+    private void showImageError(String message) {
+        Alert alert = new Alert(Alert.AlertType.WARNING);
+        alert.setTitle("Ảnh không hợp lệ");
+        alert.setHeaderText("Không thể chọn ảnh sản phẩm");
+        alert.setContentText(message);
+        alert.showAndWait();
     }
 
     // Hiển thị trường nhập liệu theo danh mục
@@ -248,6 +362,7 @@ public class SellerProductController {
                     ? UUID.randomUUID().toString()
                     : auctionBeingEdited.getItem().getItemId();
             Item item = createItem(category, name, description, startingPrice, itemId);
+            item.setImageData(selectedImageData);
 
             // Lấy thời gian bắt đầu và kết thúc
             ZoneId zone = ZoneId.systemDefault();
@@ -477,8 +592,11 @@ public class SellerProductController {
                     .getScene()
                     .getWindow();
 
+            stage.setMaximized(false);
             stage.setScene(new Scene(root));
             stage.setTitle("Auction - Danh sách đấu giá");
+            stage.sizeToScene();
+            Platform.runLater(() -> stage.setMaximized(true));
 
         } catch (IOException e) {
 

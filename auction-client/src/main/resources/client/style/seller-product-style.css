@@ -80,6 +80,19 @@
     -fx-font-size: 12px;
 }
 
+.image-preview-container {
+    -fx-background-color: #F8FAFC;
+    -fx-background-radius: 8;
+    -fx-border-color: #CBD5E1;
+    -fx-border-radius: 8;
+    -fx-border-style: dashed;
+}
+
+.image-placeholder {
+    -fx-text-fill: #94A3B8;
+    -fx-font-size: 13px;
+}
+
 .message-label {
     -fx-text-fill: #2563EB;
     -fx-font-size: 13px;

@@ -17,6 +17,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.VBox;
 
@@ -25,6 +26,7 @@ import javafx.animation.Timeline;
 import javafx.util.Duration;
 
 import java.io.IOException;
+import java.io.ByteArrayInputStream;
 import java.text.NumberFormat;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -221,6 +223,14 @@ public class AuctionDetailController {
         }
 
         if (auction.getItem() != null) {
+
+            byte[] imageData = auction.getItem().getImageData();
+            if (imageData == null || imageData.length == 0) {
+                productImage.setImage(null);
+            } else {
+                Image image = new Image(new ByteArrayInputStream(imageData), 430, 320, true, true);
+                productImage.setImage(image.isError() ? null : image);
+            }
 
             productNameLabel.setText(
                     auction.getItem().getName()

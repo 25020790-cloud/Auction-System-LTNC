@@ -41,6 +41,24 @@
     -fx-font-weight: normal;
 }
 
+.user-label {
+    -fx-text-fill: #FFFFFF;
+    -fx-font-size: 14px;
+    -fx-font-weight: normal;
+}
+
+.balance-title {
+    -fx-text-fill: #D0D5DD;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+}
+
+.balance-value {
+    -fx-text-fill: #F4C34E;
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+}
+
 .wallet-label {
     -fx-text-fill: #F4C34E;
     -fx-font-size: 12px;
@@ -187,6 +205,13 @@
     -fx-padding: 15;
     -fx-background-color: #F5F7FA;
     -fx-background-radius: 10;
+}
+
+.product-image-card {
+    -fx-background-color: #F5F7FA;
+    -fx-background-radius: 10;
+    -fx-alignment: CENTER;
+    -fx-padding: 4;
 }
 
 .product-name {

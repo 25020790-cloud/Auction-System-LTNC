@@ -10,15 +10,22 @@ import ddc.server.model.user.Admin;
 import ddc.server.model.user.Bidder;
 import ddc.server.model.user.Seller;
 import ddc.server.model.user.User;
+import ddc.server.model.item.Item;
 import ddc.server.model.AuctionStatus;
 import ddc.server.observer.AuctionObserver;
 
+import java.io.ByteArrayInputStream;
 import java.io.EOFException;
 import java.io.IOException;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.net.Socket;
 import java.util.Objects;
+import java.util.Locale;
 import java.util.UUID;
 
 public class ClientHandler implements Runnable, AuctionObserver {
@@ -203,6 +210,7 @@ public class ClientHandler implements Runnable, AuctionObserver {
         }
 
         Auction submittedAuction = requirePayload(payload, Auction.class);
+        validateAuctionImage(submittedAuction.getItem());
         long now = System.currentTimeMillis();
         if (submittedAuction.getStartTime() < now) {
             throw new IllegalArgumentException("Thời gian bắt đầu phải ở hiện tại hoặc trong tương lai.");
@@ -228,6 +236,7 @@ public class ClientHandler implements Runnable, AuctionObserver {
         }
 
         Auction submittedAuction = requirePayload(payload, Auction.class);
+        validateAuctionImage(submittedAuction.getItem());
         Auction currentAuction = auctionManager.getAuctionById(submittedAuction.getAuctionId());
         if (currentAuction == null) {
             return failure("Không tìm thấy phiên đấu giá.");
@@ -278,6 +287,61 @@ public class ClientHandler implements Runnable, AuctionObserver {
         if (auction.getSeller() == null
                 || !Objects.equals(auction.getSeller().getUserId(), user.getUserId())) {
             throw new AuthenticationException("Bạn chỉ được quản lý phiên đấu giá của mình.");
+        }
+    }
+
+    private void validateAuctionImage(Item item) {
+        if (item == null) {
+            throw new IllegalArgumentException("Phiên đấu giá cần có sản phẩm hợp lệ.");
+        }
+
+        byte[] imageData = item.getImageData();
+        if (imageData == null) {
+            return;
+        }
+        if (imageData.length == 0 || imageData.length > Item.MAX_IMAGE_SIZE_BYTES) {
+            throw new IllegalArgumentException("Ảnh phải có dung lượng từ 1 byte đến 5 MB.");
+        }
+
+        try (ImageInputStream input = ImageIO.createImageInputStream(
+                new ByteArrayInputStream(imageData))) {
+            if (input == null) {
+                throw new IllegalArgumentException("Không đọc được tệp ảnh đã chọn.");
+            }
+            java.util.Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) {
+                throw new IllegalArgumentException("Tệp đã chọn không phải ảnh PNG, JPG, GIF hoặc BMP hợp lệ.");
+            }
+
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(input, true, true);
+                String format = reader.getFormatName().toLowerCase(Locale.ROOT);
+                if (!Objects.equals(format, "png") && !Objects.equals(format, "jpeg")
+                        && !Objects.equals(format, "jpg") && !Objects.equals(format, "gif")
+                        && !Objects.equals(format, "bmp")) {
+                    throw new IllegalArgumentException("Chỉ chấp nhận ảnh PNG, JPG, GIF hoặc BMP.");
+                }
+
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                if (width <= 0 || height <= 0 || width > 8192 || height > 8192
+                        || (long) width * height > 40_000_000L) {
+                    throw new IllegalArgumentException("Kích thước ảnh tối đa là 8192 × 8192 pixel.");
+                }
+
+                ImageReadParam readParam = reader.getDefaultReadParam();
+                int xSubsampling = Math.max(1, (width + 511) / 512);
+                int ySubsampling = Math.max(1, (height + 511) / 512);
+                readParam.setSourceSubsampling(xSubsampling, ySubsampling, 0, 0);
+                if (reader.read(0, readParam) == null) {
+                    throw new IllegalArgumentException("Ảnh bị lỗi hoặc không đầy đủ.");
+                }
+            } finally {
+                reader.dispose();
+            }
+        } catch (IOException exception) {
+            throw new IllegalArgumentException("Không thể đọc ảnh đã chọn.", exception);
         }
     }
 

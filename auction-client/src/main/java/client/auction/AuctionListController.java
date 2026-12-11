@@ -12,8 +12,11 @@ import ddc.server.network.UserView;
 import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.scene.control.*;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
@@ -21,6 +24,7 @@ import javafx.scene.Scene;
 import javafx.stage.Stage;
 
 import java.io.IOException;
+import java.io.ByteArrayInputStream;
 
 import java.text.NumberFormat;
 import java.util.ArrayList;
@@ -347,9 +351,8 @@ public class AuctionListController {
         card.getStyleClass().add("auction-card");
         card.setPrefWidth(280);
 
-        // Biểu tượng sản phẩm
-        Label iconLabel = new Label("◇");
-        iconLabel.getStyleClass().add("product-icon");
+        // Ảnh sản phẩm; giữ biểu tượng mặc định nếu sản phẩm chưa có ảnh.
+        StackPane productImage = createProductImage(item);
 
         // Tên sản phẩm
         Label nameLabel = new Label(item != null ? item.getName() : "Chưa có tên");
@@ -399,7 +402,7 @@ public class AuctionListController {
 
         // Thêm các thành phần vào thẻ
         card.getChildren().addAll(
-                iconLabel,
+                productImage,
                 nameLabel,
                 categoryLabel,
                 statusLabel,
@@ -437,6 +440,37 @@ public class AuctionListController {
         return card;
     }
 
+    private StackPane createProductImage(Item item) {
+        StackPane container = new StackPane();
+        container.getStyleClass().add("product-image-card");
+        container.setPrefHeight(120);
+        container.setMinHeight(120);
+        container.setMaxWidth(Double.MAX_VALUE);
+
+        byte[] imageData = item == null ? null : item.getImageData();
+        if (imageData != null && imageData.length > 0) {
+            try {
+                Image image = new Image(new ByteArrayInputStream(imageData), 244, 120, true, true);
+                if (!image.isError() && image.getWidth() > 0 && image.getHeight() > 0) {
+                    ImageView imageView = new ImageView(image);
+                    imageView.setFitWidth(244);
+                    imageView.setFitHeight(120);
+                    imageView.setPreserveRatio(true);
+                    imageView.setSmooth(true);
+                    container.getChildren().add(imageView);
+                    return container;
+                }
+            } catch (RuntimeException ignored) {
+                // Fall through to the placeholder for legacy or unreadable image data.
+            }
+        }
+
+        Label placeholder = new Label("◇");
+        placeholder.getStyleClass().add("product-icon");
+        container.getChildren().add(placeholder);
+        return container;
+    }
+
     private boolean isOwnedByCurrentSeller(Auction auction) {
         return authenticatedUser != null
                 && "Seller".equals(authenticatedUser.getRole())
@@ -464,8 +498,11 @@ public class AuctionListController {
             auctionClientService.removePushListener(pushListener);
 
             Stage stage = (Stage) auctionCards.getScene().getWindow();
+            stage.setMaximized(false);
             stage.setScene(new Scene(root));
             stage.setTitle("Auction - Chỉnh sửa phiên đấu giá");
+            stage.sizeToScene();
+            Platform.runLater(() -> stage.setMaximized(true));
         } catch (IOException exception) {
             showAuctionManagementError("Không thể mở form sửa phiên đấu giá",
                     exception.getMessage());
@@ -589,8 +626,11 @@ public class AuctionListController {
             Parent root = loader.load();
 
             Stage stage = (Stage) auctionCards.getScene().getWindow();
+            stage.setMaximized(false);
             stage.setScene(new Scene(root));
             stage.setTitle("Auction - Đăng nhập");
+            stage.sizeToScene();
+            Platform.runLater(() -> stage.setMaximized(true));
             stage.show();
 
         } catch (IOException e) {
@@ -675,8 +715,11 @@ public class AuctionListController {
 
             Stage stage = (Stage) auctionCards.getScene().getWindow();
 
+            stage.setMaximized(false);
             stage.setScene(new Scene(root));
             stage.setTitle("Auction - Tạo phiên đấu giá");
+            stage.sizeToScene();
+            Platform.runLater(() -> stage.setMaximized(true));
 
         } catch (IOException e) {
 
