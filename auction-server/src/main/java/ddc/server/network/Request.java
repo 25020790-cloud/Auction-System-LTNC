@@ -14,7 +14,9 @@ public class Request implements Serializable {
         UPDATE_AUCTION,
         DELETE_AUCTION,
         PLACE_BID,
-        REGISTER_AUTO_BID
+        REGISTER_AUTO_BID,
+        GET_ALL_USERS,
+        SET_USER_ACTIVE
     }
 
     /** Payload used for a LOGIN request. */
@@ -83,6 +85,27 @@ public class Request implements Serializable {
 
         public double getIncrement() {
             return increment;
+        }
+    }
+
+    /** Payload used by an administrator to enable or disable a user account. */
+    public static final class UserStatusSubmission implements Serializable {
+        private static final long serialVersionUID = 1L;
+
+        private final String userId;
+        private final boolean active;
+
+        public UserStatusSubmission(String userId, boolean active) {
+            this.userId = userId;
+            this.active = active;
+        }
+
+        public String getUserId() {
+            return userId;
+        }
+
+        public boolean isActive() {
+            return active;
         }
     }
 

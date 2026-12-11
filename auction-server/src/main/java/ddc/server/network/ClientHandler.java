@@ -27,6 +27,7 @@ import java.net.Socket;
 import java.util.Objects;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 public class ClientHandler implements Runnable, AuctionObserver {
     private final Socket clientSocket;
@@ -166,6 +167,10 @@ public class ClientHandler implements Runnable, AuctionObserver {
                     return placeBid(request.getPayload());
                 case REGISTER_AUTO_BID:
                     return registerAutoBid(request.getPayload());
+                case GET_ALL_USERS:
+                    return getAllUsers();
+                case SET_USER_ACTIVE:
+                    return setUserActive(request.getPayload());
                 default:
                     return failure("Unsupported request action");
             }
@@ -373,6 +378,30 @@ public class ClientHandler implements Runnable, AuctionObserver {
                 submission.getAuctionId(), (Bidder) user,
                 submission.getMaxBid(), submission.getIncrement());
         return new Response(true, "Auto-Bid registered", automaticBidCount);
+    }
+
+    private Response getAllUsers() throws AuthenticationException {
+        User user = requireAuthenticatedUser();
+        if (!(user instanceof Admin)) {
+            throw new AuthenticationException("Chỉ Admin mới được xem danh sách người dùng.");
+        }
+        return new Response(true, "User list loaded", auctionManager.getUsersForAdmin(user)
+                .stream()
+                .map(ManagedUserView::from)
+                .collect(Collectors.toList()));
+    }
+
+    private Response setUserActive(Object payload) throws AuthenticationException {
+        User user = requireAuthenticatedUser();
+        if (!(user instanceof Admin)) {
+            throw new AuthenticationException("Chỉ Admin mới được khóa hoặc mở khóa tài khoản.");
+        }
+        Request.UserStatusSubmission submission = requirePayload(
+                payload, Request.UserStatusSubmission.class);
+        User updatedUser = auctionManager.setUserActive(
+                user, submission.getUserId(), submission.isActive());
+        return new Response(true, "Trạng thái tài khoản đã được cập nhật.",
+                ManagedUserView.from(updatedUser));
     }
 
     private User requireAuthenticatedUser() throws AuthenticationException {

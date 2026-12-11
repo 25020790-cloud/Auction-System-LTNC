@@ -8,6 +8,7 @@ import ddc.server.model.Auction;
 import ddc.server.model.AuctionStatus;
 import ddc.server.model.AutoBidConfig;
 import ddc.server.model.Bid;
+import ddc.server.model.user.Admin;
 import ddc.server.model.user.Bidder;
 import ddc.server.model.user.Seller;
 import ddc.server.model.user.User;
@@ -276,6 +277,56 @@ public class AuctionManager {
 
     public List<User> getAllUsers() {
         return new ArrayList<>(users);
+    }
+
+    /** Returns user records only to a currently active, registered administrator. */
+    public List<User> getUsersForAdmin(User requester) throws AuthenticationException {
+        requireAdministrator(requester);
+        return getAllUsers();
+    }
+
+    /** Changes an account's login/access status and persists it before returning. */
+    public User setUserActive(User requester, String userId, boolean active)
+            throws AuthenticationException {
+        synchronized (walletLock) {
+            requireAdministrator(requester);
+            if (isBlank(userId)) {
+                throw new IllegalArgumentException("User ID is required");
+            }
+
+            User target = users.stream()
+                    .filter(user -> Objects.equals(user.getUserId(), userId))
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy tài khoản."));
+            if (!active && Objects.equals(requester.getUserId(), target.getUserId())) {
+                throw new IllegalArgumentException("Admin không thể tự khóa tài khoản của mình.");
+            }
+            if (target.isActive() == active) {
+                return target;
+            }
+
+            boolean previousStatus = target.isActive();
+            target.setActive(active);
+            try {
+                persistState();
+            } catch (RuntimeException exception) {
+                target.setActive(previousStatus);
+                throw exception;
+            }
+            return target;
+        }
+    }
+
+    private void requireAdministrator(User requester) throws AuthenticationException {
+        if (!(requester instanceof Admin) || !requester.isActive()) {
+            throw new AuthenticationException("Chỉ Admin đang hoạt động mới được quản lý tài khoản.");
+        }
+        boolean registeredAdmin = users.stream().anyMatch(user -> user instanceof Admin
+                && user.isActive()
+                && Objects.equals(user.getUserId(), requester.getUserId()));
+        if (!registeredAdmin) {
+            throw new AuthenticationException("Tài khoản Admin không hợp lệ.");
+        }
     }
 
     /**

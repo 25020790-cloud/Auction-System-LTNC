@@ -1,5 +1,6 @@
 package client.login;
 
+import client.admin.AdminController;
 import client.auction.AuctionListController;
 import client.service.AuthService;
 import client.service.AuctionClientService;
@@ -176,6 +177,11 @@ public class LoginController {
             AuctionClientService service,
             UserView authenticatedUser) {
 
+        if ("Admin".equals(authenticatedUser.getRole())) {
+            openAdminScreen(service, authenticatedUser);
+            return;
+        }
+
         try {
 
             FXMLLoader loader = new FXMLLoader(
@@ -214,6 +220,30 @@ public class LoginController {
                     "Lỗi",
                     "Không thể mở màn hình đấu giá: " + e.getMessage()
             );
+        }
+    }
+
+    private void openAdminScreen(
+            AuctionClientService service,
+            UserView authenticatedUser) {
+        try {
+            FXMLLoader loader = new FXMLLoader(
+                    getClass().getResource("/client/views/admin/admin-view.fxml"));
+            Parent root = loader.load();
+            AdminController controller = loader.getController();
+            controller.setSession(service, authenticatedUser);
+
+            Stage stage = (Stage) loginButton.getScene().getWindow();
+            stage.setMaximized(false);
+            stage.setScene(new Scene(root));
+            stage.setTitle("Auction - Quản lý người dùng");
+            stage.sizeToScene();
+            Platform.runLater(() -> stage.setMaximized(true));
+        } catch (IOException exception) {
+            service.disconnect();
+            loginButton.setDisable(false);
+            showAlert(Alert.AlertType.ERROR, "Lỗi",
+                    "Không thể mở màn hình Admin: " + exception.getMessage());
         }
     }
 

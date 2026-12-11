@@ -6,7 +6,7 @@ Bài tập lớn môn **Lập trình Nâng cao (LTNC 2026)** — Ứng dụng đ
 
 ## 1. Giới thiệu hệ thống & Kiến trúc
 
-Hệ thống dùng TCP Socket để nhiều client kết nối tới một máy chủ trung tâm. Bidder và Seller có thể đăng ký/đăng nhập; Seller tạo và quản lý phiên đấu giá; Bidder đặt giá thủ công hoặc đăng ký Auto-Bid. Server kiểm tra thời gian và số dư, cập nhật trạng thái, thanh toán người thắng, đẩy thay đổi tới client đang kết nối và lưu dữ liệu xuống file. Client JavaFX có màn hình đăng nhập/đăng ký, danh sách phiên, chi tiết đấu giá và form tạo/sửa phiên cho Seller.
+Hệ thống dùng TCP Socket để nhiều client kết nối tới một máy chủ trung tâm. Bidder và Seller có thể đăng ký/đăng nhập; Seller tạo và quản lý phiên đấu giá; Bidder đặt giá thủ công hoặc đăng ký Auto-Bid. Admin đăng nhập bằng tài khoản có sẵn để xem danh sách người dùng và khóa/mở khóa tài khoản. Server kiểm tra quyền, thời gian và số dư, cập nhật trạng thái, thanh toán người thắng, đẩy thay đổi tới client đang kết nối và lưu dữ liệu xuống file. Client JavaFX có màn hình đăng nhập/đăng ký, danh sách phiên, chi tiết đấu giá, form quản lý phiên cho Seller và màn hình quản lý tài khoản cho Admin.
 
 ### Sơ đồ kiến trúc phân tầng (Client–Server & MVC)
 
@@ -16,7 +16,7 @@ Hệ thống dùng TCP Socket để nhiều client kết nối tới một máy 
 |  [FXML Views & CSS]  <-->  [Controllers]  <-->  [Client Service]  |
 |  - Đăng nhập / Đăng ký     - Quản lý màn hình   - Gửi Request     |
 |  - Danh sách phiên         - Platform.runLater  - Nhận Push Event |
-|  - Chi tiết / đấu giá      - Quản lý phiên Seller                 |
+|  - Chi tiết / đấu giá      - Seller / Admin account management     |
 +---------------------------------+---------------------------------+
                                   |  TCP Socket (Port 8888)
                                   |  ObjectInputStream / ObjectOutputStream
@@ -57,7 +57,7 @@ Auction-System-LTNC/
 │   └── src/test/java/ddc/server/     # Unit Test & MultiClientIntegrationTest
 └── auction-client/                   # Module Giao diện người dùng (JavaFX MVC)
     └── src/main/
-        ├── java/client/              # HelloApplication, Controller, Service
+        ├── java/client/              # HelloApplication, Controller, Service, Admin
         └── resources/client/         # Các tệp giao diện FXML & CSS
 ```
 
@@ -88,6 +88,7 @@ Auction-System-LTNC/
 ### Chức năng giao diện hiện có
 
 - **Đăng nhập / đăng ký:** hỗ trợ tài khoản Bidder và Seller. Có thể ghi nhớ tên đăng nhập trên máy client; mật khẩu và phiên đăng nhập không được ghi nhớ. Đăng xuất ngắt kết nối và quay lại màn hình đăng nhập.
+- **Quản lý người dùng (Admin):** tài khoản `admin` xem danh sách tên đăng nhập, email, vai trò và trạng thái; có thể khóa/mở khóa Bidder hoặc Seller. Server kiểm tra quyền Admin trên từng yêu cầu, từ chối tài khoản bị khóa khi đăng nhập và lưu trạng thái khóa vào `users.dat`. Không thể tự khóa tài khoản Admin đang đăng nhập. Màn hình chỉ nhận dữ liệu hồ sơ an toàn, không nhận mật khẩu/hash.
 - **Danh sách phiên:** tìm kiếm, lọc theo danh mục/trạng thái, xem giá và trạng thái hiện tại; ảnh sản phẩm hiển thị nếu Seller đã tải ảnh lên. Seller chỉ thấy nút sửa/xóa trên phiên của mình; thao tác chỉ được phép khi phiên còn `OPEN` và chưa có lượt đặt giá.
 - **Chi tiết phiên:** xem thông tin sản phẩm, giá hiện tại, lịch sử đặt giá, người thắng và đếm ngược. Bidder có thể đặt giá thủ công khi phiên `RUNNING`.
 - **Auto-Bid:** Bidder có thể nhập giá tối đa và bước tăng trên màn hình chi tiết khi phiên `OPEN` hoặc `RUNNING`. Đăng ký lại sẽ thay cấu hình cũ của bidder trong phiên đó. Cấu hình được lưu cùng phiên; nếu server khởi động lại khi phiên đã `RUNNING`, Auto-Bid tiếp tục xử lý khi có bid mới được chấp nhận. Hiện chưa có nút hủy Auto-Bid.
@@ -171,12 +172,13 @@ Tài khoản mẫu chỉ được tạo khi các file dữ liệu chưa tồn t�
 
 ## 4. Kịch bản Demo trực tiếp (1 Server + 3 Client)
 
-1. Khởi chạy một `AuctionServer`, sau đó đăng nhập các client bằng `seller1`, `bidder1` và `bidder2`.
+1. Khởi chạy một `AuctionServer`, sau đó đăng nhập các client bằng `admin`, `seller1`, `bidder1` và `bidder2`.
 2. Cho bidder đặt các mức giá tăng dần trên một phiên `RUNNING`; các client nhận push giá. Server từ chối giá không cao hơn giá hiện tại, vượt số dư khả dụng hoặc gửi sau giờ kết thúc.
 3. Để kiểm tra Anti-sniping, đặt giá hợp lệ trong 30 giây cuối; server gia hạn thời gian phiên thêm 60 giây và phát push phiên đã cập nhật.
 4. Đăng nhập `seller1`, tạo một phiên với thời gian bắt đầu cách hiện tại hơn một phút; kiểm tra sản phẩm xuất hiện trong danh sách. Thử sửa/xóa khi phiên còn `OPEN` và chưa có bid. Có thể chọn ảnh sản phẩm trong form.
 5. Đăng nhập bidder trên client khác, mở chi tiết phiên khi `RUNNING`, thử đặt giá thủ công và đăng ký Auto-Bid. Kiểm tra các client nhận push giá/trạng thái và số dư cập nhật sau khi phiên kết thúc.
 6. Dừng `AuctionServer` để kích hoạt Shutdown Hook rồi khởi động lại; xác nhận dữ liệu đã lưu trong `.dat` được nạp lại. Phiên vẫn chạy theo mốc thời gian đã lưu, không được đặt lại về thời điểm hiện tại.
+7. Đăng nhập `admin` (`admin123`), khóa một tài khoản kiểm thử và xác nhận tài khoản đó không thể đăng nhập; mở khóa lại rồi khởi động lại server để xác nhận trạng thái được lưu. Admin có thể làm mới danh sách để xem trạng thái hiện tại.
 
 ---
 

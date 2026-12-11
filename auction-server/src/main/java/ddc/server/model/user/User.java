@@ -14,7 +14,7 @@ public abstract class User implements Serializable {
     private String passwordHash;
     private String passwordSalt;
     protected String email;
-    protected boolean active = true;
+    protected volatile boolean active = true;
 
     public User(String userId, String userName, String password, String email) {
         this.userId = userId;
