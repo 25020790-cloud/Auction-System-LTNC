@@ -8,6 +8,7 @@ import ddc.server.model.user.User;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.function.Consumer;
 
 public class AuctionClientService {
 
@@ -25,6 +26,15 @@ public class AuctionClientService {
     // Kiểm tra kết nối
     public boolean isConnected() {
         return socketClientService.isConnected();
+    }
+
+    /** Registers a listener for server-side push events. */
+    public void addPushListener(Consumer<Response> listener) {
+        socketClientService.addPushListener(listener);
+    }
+
+    public void removePushListener(Consumer<Response> listener) {
+        socketClientService.removePushListener(listener);
     }
 
     // Đăng nhập

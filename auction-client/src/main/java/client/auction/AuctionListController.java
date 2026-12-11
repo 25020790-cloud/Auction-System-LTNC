@@ -4,6 +4,7 @@ import client.service.AuctionClientService;
 import ddc.server.model.Auction;
 import ddc.server.model.AuctionStatus;
 import ddc.server.model.item.Item;
+import ddc.server.network.Response;
 
 import javafx.application.Platform;
 import javafx.fxml.FXML;
@@ -24,6 +25,7 @@ import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 public class AuctionListController {
@@ -60,8 +62,10 @@ public class AuctionListController {
     //Định dạng tiền Việt Nam//
     private final NumberFormat currencyFormat = NumberFormat.getNumberInstance(new Locale("vi", "VN"));
 
-    // Service giao tiếp với Server
-    private final AuctionClientService auctionClientService = new AuctionClientService();
+    // Service giao tiếp với Server, được truyền từ LoginController sau khi đăng nhập.
+    private AuctionClientService auctionClientService;
+    private boolean initialized;
+    private final Consumer<Response> pushListener = this::handleServerPush;
 
     //Khởi tạo giao diện
     public void initialize() {
@@ -71,11 +75,32 @@ public class AuctionListController {
         statusComboBox.setValue("Tất cả trạng thái");
         updateStatistics();
         applyFilters();
-        loadAuctionsFromServer();
+        initialized = true;
+    }
+
+    /** Reuses the authenticated Socket connection created by LoginController. */
+    public void setAuctionClientService(AuctionClientService service) {
+        if (service == null) {
+            throw new IllegalArgumentException("Auction client service is required");
+        }
+
+        if (auctionClientService != null) {
+            auctionClientService.removePushListener(pushListener);
+        }
+        auctionClientService = service;
+        auctionClientService.addPushListener(pushListener);
+
+        if (initialized) {
+            loadAuctionsFromServer();
+        }
     }
 
     // Lấy dữ liệu phiên đấu giá từ Server
     private void loadAuctionsFromServer() {
+        if (auctionClientService == null) {
+            return;
+        }
+
         Thread thread = new Thread(() -> {
 
             try {
@@ -114,6 +139,25 @@ public class AuctionListController {
 
         thread.setDaemon(true);
         thread.start();
+    }
+
+    private void handleServerPush(Response response) {
+        if (!(response.getData() instanceof Auction)) {
+            return;
+        }
+
+        Auction pushedAuction = (Auction) response.getData();
+        Platform.runLater(() -> {
+            for (int index = 0; index < auctionList.size(); index++) {
+                Auction currentAuction = auctionList.get(index);
+                if (currentAuction.getAuctionId().equals(pushedAuction.getAuctionId())) {
+                    auctionList.set(index, pushedAuction);
+                    updateStatistics();
+                    applyFilters();
+                    break;
+                }
+            }
+        });
     }
 
     // Cập nhật danh sách danh mục từ dữ liệu Server
@@ -366,6 +410,10 @@ public class AuctionListController {
     //Đăng xuất
     @FXML
     private void handleLogout() {
+
+        if (auctionClientService != null) {
+            auctionClientService.disconnect();
+        }
 
         Alert alert = new Alert(Alert.AlertType.INFORMATION);
         alert.setTitle("Đăng xuất");

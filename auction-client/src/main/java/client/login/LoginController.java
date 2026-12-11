@@ -1,8 +1,13 @@
 package client.login;
 
+import client.auction.AuctionListController;
+import client.service.AuctionClientService;
 import client.service.AuthService;
+import ddc.server.network.Response;
+import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
+import javafx.scene.Parent;
 import javafx.scene.control.*;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
@@ -39,6 +44,7 @@ public class LoginController {
 
     //Đối tượng xử lý xác thực
     private final AuthService authService = new AuthService();
+    private final AuctionClientService auctionClientService = new AuctionClientService();
 
     @FXML
     public void initialize() {
@@ -64,33 +70,55 @@ public class LoginController {
             return;
         }
 
-        //Lưu lựa chọn ghi nhớ đăng nhập
-        System.out.println("Username: " + username);
-        System.out.println("Password: " + password);
-        System.out.println("Ghi nhớ đăng nhập: " + rememberCheckBox.isSelected());
+        loginButton.setDisable(true);
+        Thread loginThread = new Thread(() -> {
+            try {
+                auctionClientService.connect();
+                Response response = auctionClientService.login(username, password);
 
-        Stage stage = (Stage) loginButton.getScene().getWindow();
+                if (!response.isSuccess()) {
+                    auctionClientService.disconnect();
+                    showLoginError(response.getMessage());
+                    return;
+                }
 
+                Platform.runLater(this::openAuctionScreen);
+            } catch (IOException | ClassNotFoundException exception) {
+                auctionClientService.disconnect();
+                showLoginError("Không thể đăng nhập vào Server: " + exception.getMessage());
+            }
+        }, "login-request");
+        loginThread.setDaemon(true);
+        loginThread.start();
+    }
+
+    private void openAuctionScreen() {
         try {
-            // Tải giao diện đấu giá
-            FXMLLoader loader = new FXMLLoader(getClass().getResource("/client/views/auction/auction-view.fxml"));
+            FXMLLoader loader = new FXMLLoader(
+                    getClass().getResource("/client/views/auction/auction-view.fxml"));
+            Parent root = loader.load();
+            AuctionListController controller = loader.getController();
+            controller.setAuctionClientService(auctionClientService);
 
-            Scene scene = new Scene(loader.load());
-
-            // Chuyển sang màn hình đấu giá
-            stage.setScene(scene);
+            Stage stage = (Stage) loginButton.getScene().getWindow();
+            stage.setScene(new Scene(root));
             stage.setTitle("Auction System");
             stage.setMaximized(true);
-
-        } catch (IOException e) {
-            e.printStackTrace();
-
-            Alert alert = new Alert(Alert.AlertType.ERROR);
-            alert.setTitle("Lỗi");
-            alert.setHeaderText("Không thể mở màn hình đấu giá");
-            alert.setContentText(e.getMessage());
-            alert.showAndWait();
+        } catch (IOException exception) {
+            auctionClientService.disconnect();
+            showLoginError("Không thể mở màn hình đấu giá: " + exception.getMessage());
         }
+    }
+
+    private void showLoginError(String message) {
+        Platform.runLater(() -> {
+            loginButton.setDisable(false);
+            Alert alert = new Alert(Alert.AlertType.ERROR);
+            alert.setTitle("Đăng nhập thất bại");
+            alert.setHeaderText(null);
+            alert.setContentText(message);
+            alert.showAndWait();
+        });
     }
 
     @FXML

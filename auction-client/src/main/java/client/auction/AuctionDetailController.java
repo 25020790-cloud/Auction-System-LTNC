@@ -30,6 +30,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 
 public class AuctionDetailController {
 
@@ -121,6 +122,8 @@ public class AuctionDetailController {
 
     private AuctionClientService auctionClientService;
 
+    private final Consumer<Response> pushListener = this::handleServerPush;
+
     private Runnable backAction;
 
     private Timeline countdownTimeline;
@@ -141,11 +144,34 @@ public class AuctionDetailController {
             AuctionClientService auctionClientService,
             Runnable backAction
     ) {
+        if (this.auctionClientService != null) {
+            this.auctionClientService.removePushListener(pushListener);
+        }
         this.auction = auction;
         this.auctionClientService = auctionClientService;
         this.backAction = backAction;
 
+        if (this.auctionClientService != null) {
+            this.auctionClientService.addPushListener(pushListener);
+        }
+
         displayAuctionDetails();
+    }
+
+    private void handleServerPush(Response response) {
+        if (!(response.getData() instanceof Auction) || auction == null) {
+            return;
+        }
+
+        Auction pushedAuction = (Auction) response.getData();
+        if (!auction.getAuctionId().equals(pushedAuction.getAuctionId())) {
+            return;
+        }
+
+        Platform.runLater(() -> {
+            auction = pushedAuction;
+            displayAuctionDetails();
+        });
     }
 
 
@@ -553,6 +579,10 @@ public class AuctionDetailController {
     private void handleBack() {
 
         stopCountdown();
+
+        if (auctionClientService != null) {
+            auctionClientService.removePushListener(pushListener);
+        }
 
         if (backAction != null) {
             backAction.run();
