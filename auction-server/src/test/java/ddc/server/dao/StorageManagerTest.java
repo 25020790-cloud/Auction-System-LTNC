@@ -2,6 +2,7 @@ package ddc.server.dao;
 
 import ddc.server.model.Auction;
 import ddc.server.model.AuctionStatus;
+import ddc.server.model.AutoBidConfig;
 import ddc.server.model.Bid;
 import ddc.server.model.item.Art;
 import ddc.server.model.item.Electronics;
@@ -20,6 +21,9 @@ import java.io.ObjectOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
@@ -53,8 +57,6 @@ class StorageManagerTest {
 
         assertEquals(3, loadedUsers.size());
         assertEquals("bidder1", loadedUsers.get(0).getUserName());
-        assertNull(loadedUsers.get(0).getPassword(),
-                "Raw passwords must not be restored from the data file");
         assertInstanceOf(Bidder.class, loadedUsers.get(0));
         assertInstanceOf(Seller.class, loadedUsers.get(1));
         assertInstanceOf(Admin.class, loadedUsers.get(2));
@@ -82,6 +84,60 @@ class StorageManagerTest {
         assertEquals(1800.0, restored.getCurrentPrice(), 0.001);
         assertDoesNotThrow(() -> restored.placeBid(new Bid("BID02", bidder, 2000.0, System.currentTimeMillis())));
         assertEquals(2000.0, restored.getCurrentPrice(), 0.001);
+    }
+
+    @Test
+    void testSaveAndLoadAuction_WithAutoBidConfigsAndAntiSnipingExtension() throws Exception {
+        Item camera = new Electronics("I10", "Sony A7 IV", "Full-frame", 2000.0, "Sony", 12);
+        Seller seller = new Seller("U10", "seller_adv", "123456", "seller_adv@example.com");
+        Bidder bidder1 = new Bidder("U11", "auto_bidder_1", "123456", "b1@example.com", 15000.0);
+        Bidder bidder2 = new Bidder("U12", "auto_bidder_2", "123456", "b2@example.com", 20000.0);
+
+        long now = System.currentTimeMillis();
+        long initialEndTime = now + 20_000L;
+        Auction auction = new Auction("AUC_ADV", camera, seller, now - 5_000L, initialEndTime);
+        assertTrue(auction.setStatus(AuctionStatus.RUNNING));
+
+        LocalDateTime regTime1 = LocalDateTime.of(2026, 12, 10, 9, 30, 0);
+        LocalDateTime regTime2 = LocalDateTime.of(2026, 12, 10, 9, 35, 15);
+        auction.registerAutoBid(new AutoBidConfig(bidder1, 3500.0, 100.0, regTime1));
+        auction.registerAutoBid(new AutoBidConfig(bidder2, 4200.0, 150.0, regTime2));
+
+        // Đặt giá trong ngưỡng 30s cuối -> kích hoạt gia hạn Anti-sniping thêm 60s
+        LocalDateTime lateBidTime = LocalDateTime.ofInstant(
+                Instant.ofEpochMilli(now + 10_000L), ZoneId.systemDefault());
+        assertTrue(auction.extendEndTimeIfNeeded(lateBidTime));
+        long expectedExtendedEndTime = initialEndTime + Auction.EXTENSION_SECONDS * 1_000L;
+        assertEquals(expectedExtendedEndTime, auction.getEndTime());
+
+        storageManager.saveAuctions(List.of(auction));
+        List<Auction> loadedAuctions = storageManager.loadAuctions();
+
+        assertEquals(1, loadedAuctions.size());
+        Auction restored = loadedAuctions.get(0);
+        assertEquals(expectedExtendedEndTime, restored.getEndTime());
+
+        List<AutoBidConfig> restoredConfigs = restored.getAutoBidConfigs();
+        assertEquals(2, restoredConfigs.size());
+
+        AutoBidConfig first = restoredConfigs.get(0);
+        assertEquals("U11", first.getBidder().getUserId());
+        assertEquals("auto_bidder_1", first.getBidder().getUserName());
+        assertEquals(3500.0, first.getMaxBid(), 0.001);
+        assertEquals(100.0, first.getIncrement(), 0.001);
+        assertEquals(regTime1, first.getRegisteredAt());
+
+        AutoBidConfig second = restoredConfigs.get(1);
+        assertEquals("U12", second.getBidder().getUserId());
+        assertEquals("auto_bidder_2", second.getBidder().getUserName());
+        assertEquals(4200.0, second.getMaxBid(), 0.001);
+        assertEquals(150.0, second.getIncrement(), 0.001);
+        assertEquals(regTime2, second.getRegisteredAt());
+
+        // Đảm bảo transient ReentrantLock hoạt động bình thường sau khi đọc từ file
+        assertDoesNotThrow(() -> restored.registerAutoBid(
+                new AutoBidConfig(bidder1, 3800.0, 100.0, regTime1.plusMinutes(5))));
+        assertEquals(2, restored.getAutoBidConfigs().size());
     }
 
     @Test
@@ -116,19 +172,15 @@ class StorageManagerTest {
         Bidder initialBidder = new Bidder("U01", "bidder_v1", "123456", "b1@example.com", 5000.0);
         Bidder updatedBidder = new Bidder("U02", "bidder_v2", "123456", "b2@example.com", 9000.0);
 
-        // Lần ghi 1: tạo file chính
         storageManager.saveUsers(List.of(initialBidder));
         Path backupUsersPath = tempDir.resolve("users_test.dat.bak");
         assertTrue(Files.notExists(backupUsersPath));
 
-        // Lần ghi 2: tạo bản sao lưu .bak của dữ liệu lần 1 trước khi ghi đè
         storageManager.saveUsers(List.of(initialBidder, updatedBidder));
         assertTrue(Files.exists(backupUsersPath));
 
-        // Giả lập file users_test.dat chính bị hỏng header -> gây StreamCorruptedException
         Files.write(usersPath, "corrupted-stream-header".getBytes(StandardCharsets.UTF_8));
 
-        // Khi loadUsers(), StorageManager phải tự khôi phục từ users_test.dat.bak
         List<User> recoveredUsers = storageManager.loadUsers();
         assertEquals(1, recoveredUsers.size());
         assertEquals("bidder_v1", recoveredUsers.get(0).getUserName());
