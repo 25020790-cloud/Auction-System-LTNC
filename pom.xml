@@ -99,6 +99,16 @@
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
                 <version>0.8.11</version>
+                <configuration>
+                    <!-- JavaFX controllers are covered by UI/manual integration tests. -->
+                    <excludes>
+                        <exclude>client/HelloApplication.class</exclude>
+                        <exclude>client/login/LoginController.class</exclude>
+                        <exclude>client/register/RegisterController.class</exclude>
+                        <exclude>client/auction/AuctionListController.class</exclude>
+                        <exclude>client/auction/AuctionDetailController.class</exclude>
+                    </excludes>
+                </configuration>
                 <executions>
                     <execution>
                         <id>prepare-agent</id>

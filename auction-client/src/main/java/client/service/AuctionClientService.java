@@ -15,7 +15,15 @@ public class AuctionClientService {
     private final SocketClient socketClientService;
 
     public AuctionClientService() {
-        socketClientService = new SocketClient();
+        this(new SocketClient());
+    }
+
+    /** Constructor used by tests and alternative client configurations. */
+    public AuctionClientService(SocketClient socketClientService) {
+        if (socketClientService == null) {
+            throw new IllegalArgumentException("Socket client is required");
+        }
+        this.socketClientService = socketClientService;
     }
 
     // Kết nối đến Server
