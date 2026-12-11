@@ -6,7 +6,7 @@ Bài tập lớn môn **Lập trình Nâng cao (LTNC 2026)** — Ứng dụng đ
 
 ## 1. Giới thiệu hệ thống & Kiến trúc
 
-Hệ thống dùng TCP Socket để nhiều client kết nối tới một máy chủ trung tâm. Backend hỗ trợ đăng ký/đăng nhập bidder và seller, seller tạo phiên qua request, bidder đặt giá và đăng ký Auto-Bid, cập nhật giá/trạng thái qua push, tự gia hạn khi có bid sát giờ và lưu dữ liệu xuống file. Giao diện hiện có màn hình đăng nhập/đăng ký và danh sách phiên; một số thao tác seller và điều hướng giao diện vẫn đang hoàn thiện.
+Hệ thống dùng TCP Socket để nhiều client kết nối tới một máy chủ trung tâm. Bidder và Seller có thể đăng ký/đăng nhập; Seller tạo và quản lý phiên đấu giá; Bidder đặt giá thủ công hoặc đăng ký Auto-Bid. Server kiểm tra thời gian và số dư, cập nhật trạng thái, thanh toán người thắng, đẩy thay đổi tới client đang kết nối và lưu dữ liệu xuống file. Client JavaFX có màn hình đăng nhập/đăng ký, danh sách phiên, chi tiết đấu giá và form tạo/sửa phiên cho Seller.
 
 ### Sơ đồ kiến trúc phân tầng (Client–Server & MVC)
 
@@ -16,7 +16,7 @@ Hệ thống dùng TCP Socket để nhiều client kết nối tới một máy 
 |  [FXML Views & CSS]  <-->  [Controllers]  <-->  [Client Service]  |
 |  - Đăng nhập / Đăng ký     - Quản lý màn hình   - Gửi Request     |
 |  - Danh sách phiên         - Platform.runLater  - Nhận Push Event |
-|  - FXML chi tiết phiên     - Cập nhật giá/trạng thái              |
+|  - Chi tiết / đấu giá      - Quản lý phiên Seller                 |
 +---------------------------------+---------------------------------+
                                   |  TCP Socket (Port 8888)
                                   |  ObjectInputStream / ObjectOutputStream
@@ -85,12 +85,15 @@ Auction-System-LTNC/
 - Scheduler kiểm tra phiên mỗi giây. Phiên có bid chuyển qua `FINISHED`, server chuyển tiền từ bidder thắng sang seller rồi lưu trạng thái `PAID`; phiên hết giờ không có bid chuyển sang `CANCELED`.
 - Ví là số dư mô phỏng trong ứng dụng, không kết nối cổng thanh toán thật. Dữ liệu được lưu bằng Java serialization trong `data/users.dat` và `data/auctions.dat`, có backup `.bak`; dự án hiện không dùng SQL.
 
-### Tình trạng giao diện
+### Chức năng giao diện hiện có
 
-- Có màn hình đăng nhập/đăng ký và danh sách phiên. Nút đăng xuất hiện mới ngắt kết nối và hiển thị thông báo, chưa quay lại màn hình đăng nhập.
-- Backend và `AuctionClientService` có request tạo phiên, nhưng giao diện chưa có form để seller nhập sản phẩm, giá khởi điểm và thời gian.
-- File FXML chi tiết phiên đã có; cần bảo đảm controller nạp đúng resource tại `client/views/auction/auction-detail-view.fxml`.
-- Auto-Bid có logic backend và hàm service; giao diện chưa có điều khiển để bidder đăng ký mức Auto-Bid.
+- **Đăng nhập / đăng ký:** hỗ trợ tài khoản Bidder và Seller. Có thể ghi nhớ tên đăng nhập trên máy client; mật khẩu và phiên đăng nhập không được ghi nhớ. Đăng xuất ngắt kết nối và quay lại màn hình đăng nhập.
+- **Danh sách phiên:** tìm kiếm, lọc theo danh mục/trạng thái, xem giá và trạng thái hiện tại; ảnh sản phẩm hiển thị nếu Seller đã tải ảnh lên. Seller chỉ thấy nút sửa/xóa trên phiên của mình; thao tác chỉ được phép khi phiên còn `OPEN` và chưa có lượt đặt giá.
+- **Chi tiết phiên:** xem thông tin sản phẩm, giá hiện tại, lịch sử đặt giá, người thắng và đếm ngược. Bidder có thể đặt giá thủ công khi phiên `RUNNING`.
+- **Auto-Bid:** Bidder có thể nhập giá tối đa và bước tăng trên màn hình chi tiết khi phiên `OPEN` hoặc `RUNNING`. Đăng ký lại sẽ thay cấu hình cũ của bidder trong phiên đó. Cấu hình được lưu cùng phiên; nếu server khởi động lại khi phiên đã `RUNNING`, Auto-Bid tiếp tục xử lý khi có bid mới được chấp nhận. Hiện chưa có nút hủy Auto-Bid.
+- **Quản lý phiên của Seller:** form tạo/sửa sản phẩm hỗ trợ các danh mục Electronics, Art, Vehicle; nhập giá khởi điểm và ngày/giờ bắt đầu, kết thúc. Thời gian bắt đầu phải cách hiện tại hơn một phút và thời gian kết thúc phải sau thời gian bắt đầu.
+- **Ảnh sản phẩm:** không bắt buộc; chấp nhận PNG, JPG/JPEG, GIF, BMP, tối đa 5 MB. Ảnh được lưu cùng dữ liệu phiên và hiển thị ở danh sách/chi tiết.
+- **Chưa triển khai:** biểu đồ đường giá realtime (tính năng tùy chọn trong đề bài). Giao diện cũng chưa có quy trình khôi phục mật khẩu.
 
 ---
 
@@ -171,8 +174,9 @@ Tài khoản mẫu chỉ được tạo khi các file dữ liệu chưa tồn t�
 1. Khởi chạy một `AuctionServer`, sau đó đăng nhập các client bằng `seller1`, `bidder1` và `bidder2`.
 2. Cho bidder đặt các mức giá tăng dần trên một phiên `RUNNING`; các client nhận push giá. Server từ chối giá không cao hơn giá hiện tại, vượt số dư khả dụng hoặc gửi sau giờ kết thúc.
 3. Để kiểm tra Anti-sniping, đặt giá hợp lệ trong 30 giây cuối; server gia hạn thời gian phiên thêm 60 giây và phát push phiên đã cập nhật.
-4. Với giao diện hiện tại, dùng tài khoản seller để kiểm tra đăng nhập/danh sách. Tạo phiên mới và cấu hình Auto-Bid cần gọi backend qua service hoặc test; form seller và điều khiển Auto-Bid chưa có trên UI.
-5. Dừng `AuctionServer` để kích hoạt Shutdown Hook rồi khởi động lại; xác nhận dữ liệu đã lưu trong `.dat` được nạp lại.
+4. Đăng nhập `seller1`, tạo một phiên với thời gian bắt đầu cách hiện tại hơn một phút; kiểm tra sản phẩm xuất hiện trong danh sách. Thử sửa/xóa khi phiên còn `OPEN` và chưa có bid. Có thể chọn ảnh sản phẩm trong form.
+5. Đăng nhập bidder trên client khác, mở chi tiết phiên khi `RUNNING`, thử đặt giá thủ công và đăng ký Auto-Bid. Kiểm tra các client nhận push giá/trạng thái và số dư cập nhật sau khi phiên kết thúc.
+6. Dừng `AuctionServer` để kích hoạt Shutdown Hook rồi khởi động lại; xác nhận dữ liệu đã lưu trong `.dat` được nạp lại. Phiên vẫn chạy theo mốc thời gian đã lưu, không được đặt lại về thời điểm hiện tại.
 
 ---
 
@@ -184,4 +188,4 @@ Tài khoản mẫu chỉ được tạo khi các file dữ liệu chưa tồn t�
 | 2 | **Nguyễn Duy Thành** | **Backend 2** *(Nghiệp vụ lõi & Anti-sniping)* | Xây dựng mô hình nghiệp vụ `Auction`, `AuctionManager`, `AuctionScheduler`, đồng bộ hóa đa luồng bằng `ReentrantLock`, xử lý vòng đời phiên đấu giá và triển khai tính năng nâng cao **Anti-sniping Algorithm**. |
 | 3 | **Tân Nguyễn** | **Backend 3** *(Mạng Socket & Auto-Bidding)* | Thiết kế kiến trúc mạng TCP (`AuctionServer`, `ClientHandler`, giao thức `Request`/`Response`), cơ chế `AuctionObserver` broadcast thời gian thực, xử lý sự cố mạng và triển khai tính năng nâng cao **Auto-Bidding (`AutoBidEngine`)**. |
 | 4 | **Đan Dương** | **Database / Persistence** | Thiết kế `StorageManager` lưu trữ nhị phân bằng Atomic Write (`.tmp` $\to$ `.dat`), dữ liệu mẫu mặc định, sao lưu/phục hồi tự động từ `.bak`, Shutdown Hook và đảm bảo tương thích `Serializable` cho các mô hình mới. |
-| 5 | **Trần Khánh Văn** | **Frontend** *(JavaFX MVC)* | Xây dựng các màn hình JavaFX (`FXML`, `Controller`, `Client Service`) cho đăng nhập/đăng ký và danh sách phiên; đang hoàn thiện giao diện tạo phiên cho seller, đăng xuất và các thao tác đấu giá còn thiếu. |
+| 5 | **Trần Khánh Văn** | **Frontend** *(JavaFX MVC)* | Xây dựng các màn hình JavaFX (`FXML`, `Controller`, `Client Service`) cho đăng nhập/đăng ký, danh sách và chi tiết phiên; tích hợp đặt giá, Auto-Bid, đăng xuất, quản lý phiên của Seller và tải ảnh sản phẩm. |
