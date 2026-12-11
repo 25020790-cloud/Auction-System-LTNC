@@ -1,0 +1,296 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import java.lang.*?>
+<?import java.util.*?>
+<?import javafx.scene.*?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<?import javafx.geometry.Insets?>
+<VBox xmlns="http://javafx.com/javafx"
+      xmlns:fx="http://javafx.com/fxml"
+      fx:controller="client.seller.SellerProductController"
+      spacing="0"
+      stylesheets="@../../style/seller-product-style.css">
+
+    <children>
+        <!-- HEADER -->
+        <HBox alignment="CENTER_LEFT"
+              spacing="15"
+              styleClass="page-header">
+
+            <VBox spacing="5">
+                <Label text="TẠO PHIÊN ĐẤU GIÁ"
+                       styleClass="page-title"/>
+
+                <Label text="Đăng sản phẩm và thiết lập phiên đấu giá mới"
+                       styleClass="page-subtitle"/>
+            </VBox>
+
+        </HBox>
+
+        <!-- FORM CONTENT -->
+        <ScrollPane fitToWidth="true"
+                    hbarPolicy="NEVER"
+                    styleClass="form-scroll">
+
+            <content>
+                <VBox spacing="22"
+                      maxWidth="760"
+                      styleClass="form-container">
+
+                    <padding>
+                        <Insets top="25" right="30" bottom="30" left="30"/>
+                    </padding>
+
+                    <!-- SECTION 1: ITEM INFORMATION -->
+                    <VBox spacing="15"
+                          styleClass="form-section">
+
+                        <Label text="1. THÔNG TIN SẢN PHẨM"
+                               styleClass="section-title"/>
+
+                        <VBox spacing="7">
+                            <Label text="Tên sản phẩm *"
+                                   styleClass="field-label"/>
+
+                            <TextField fx:id="itemNameField"
+                                       promptText="Nhập tên sản phẩm..."
+                                       styleClass="form-input"/>
+                        </VBox>
+
+                        <VBox spacing="7">
+                            <Label text="Mô tả sản phẩm"
+                                   styleClass="field-label"/>
+
+                            <TextArea fx:id="descriptionArea"
+                                      promptText="Nhập mô tả chi tiết sản phẩm..."
+                                      prefRowCount="4"
+                                      wrapText="true"
+                                      styleClass="form-input"/>
+                        </VBox>
+
+                        <VBox spacing="7">
+                            <Label text="Danh mục sản phẩm *"
+                                   styleClass="field-label"/>
+
+                            <ComboBox fx:id="categoryComboBox"
+                                      promptText="Chọn danh mục sản phẩm"
+                                      maxWidth="Infinity"
+                                      styleClass="form-input"/>
+                        </VBox>
+
+                    </VBox>
+
+                    <Separator/>
+
+                    <!-- SECTION 2: CATEGORY DETAILS -->
+                    <VBox spacing="15"
+                          styleClass="form-section">
+
+                        <Label text="2. THÔNG TIN CHI TIẾT"
+                               styleClass="section-title"/>
+
+                        <!-- ART -->
+                        <VBox fx:id="artFields"
+                              spacing="12"
+                              visible="false"
+                              managed="false">
+
+                            <Label text="Thông tin tác phẩm nghệ thuật"
+                                   styleClass="subsection-title"/>
+
+                            <VBox spacing="7">
+                                <Label text="Tên nghệ sĩ *"
+                                       styleClass="field-label"/>
+
+                                <TextField fx:id="artistField"
+                                           promptText="Nhập tên nghệ sĩ..."
+                                           styleClass="form-input"/>
+                            </VBox>
+
+                            <VBox spacing="7">
+                                <Label text="Năm sáng tác *"
+                                       styleClass="field-label"/>
+
+                                <TextField fx:id="yearCreatedField"
+                                           promptText="Ví dụ: 2020"
+                                           styleClass="form-input"/>
+                            </VBox>
+
+                        </VBox>
+
+                        <!-- ELECTRONICS -->
+                        <VBox fx:id="electronicsFields"
+                              spacing="12"
+                              visible="false"
+                              managed="false">
+
+                            <Label text="Thông tin thiết bị điện tử"
+                                   styleClass="subsection-title"/>
+
+                            <VBox spacing="7">
+                                <Label text="Thương hiệu *"
+                                       styleClass="field-label"/>
+
+                                <TextField fx:id="brandField"
+                                           promptText="Nhập thương hiệu..."
+                                           styleClass="form-input"/>
+                            </VBox>
+
+                            <VBox spacing="7">
+                                <Label text="Thời hạn bảo hành (tháng) *"
+                                       styleClass="field-label"/>
+
+                                <TextField fx:id="warrantyMonthsField"
+                                           promptText="Ví dụ: 12"
+                                           styleClass="form-input"/>
+                            </VBox>
+
+                        </VBox>
+
+                        <!-- VEHICLE -->
+                        <VBox fx:id="vehicleFields"
+                              spacing="12"
+                              visible="false"
+                              managed="false">
+
+                            <Label text="Thông tin phương tiện"
+                                   styleClass="subsection-title"/>
+
+                            <VBox spacing="7">
+                                <Label text="Số VIN *"
+                                       styleClass="field-label"/>
+
+                                <TextField fx:id="vinField"
+                                           promptText="Nhập số VIN..."
+                                           styleClass="form-input"/>
+                            </VBox>
+
+                            <VBox spacing="7">
+                                <Label text="Số kilomet đã đi *"
+                                       styleClass="field-label"/>
+
+                                <TextField fx:id="mileageField"
+                                           promptText="Ví dụ: 25000"
+                                           styleClass="form-input"/>
+                            </VBox>
+
+                        </VBox>
+
+                        <Label fx:id="categoryHintLabel"
+                               text="Hãy chọn danh mục để nhập thông tin chi tiết."
+                               wrapText="true"
+                               styleClass="field-hint"/>
+
+                    </VBox>
+
+                    <Separator/>
+
+                    <!-- SECTION 3: PRICE -->
+                    <VBox spacing="15"
+                          styleClass="form-section">
+
+                        <Label text="3. GIÁ KHỞI ĐIỂM"
+                               styleClass="section-title"/>
+
+                        <VBox spacing="7">
+                            <Label text="Giá khởi điểm (VNĐ) *"
+                                   styleClass="field-label"/>
+
+                            <TextField fx:id="startingPriceField"
+                                       promptText="Ví dụ: 10000000"
+                                       styleClass="form-input"/>
+                        </VBox>
+
+                    </VBox>
+
+                    <Separator/>
+
+                    <!-- SECTION 4: AUCTION TIME -->
+                    <VBox spacing="15"
+                          styleClass="form-section">
+
+                        <Label text="4. THỜI GIAN ĐẤU GIÁ"
+                               styleClass="section-title"/>
+
+                        <VBox spacing="7">
+                            <Label text="Thời gian bắt đầu *"
+                                   styleClass="field-label"/>
+
+                            <HBox spacing="12"
+                                  alignment="CENTER_LEFT">
+
+                                <DatePicker fx:id="startDatePicker"
+                                            promptText="Chọn ngày bắt đầu"
+                                            maxWidth="Infinity"
+                                            HBox.hgrow="ALWAYS"
+                                            styleClass="form-input"/>
+
+                                <TextField fx:id="startTimeField"
+                                           promptText="HH:mm"
+                                           prefWidth="120"
+                                           styleClass="form-input"/>
+
+                            </HBox>
+                        </VBox>
+
+                        <VBox spacing="7">
+                            <Label text="Thời gian kết thúc *"
+                                   styleClass="field-label"/>
+
+                            <HBox spacing="12"
+                                  alignment="CENTER_LEFT">
+
+                                <DatePicker fx:id="endDatePicker"
+                                            promptText="Chọn ngày kết thúc"
+                                            maxWidth="Infinity"
+                                            HBox.hgrow="ALWAYS"
+                                            styleClass="form-input"/>
+
+                                <TextField fx:id="endTimeField"
+                                           promptText="HH:mm"
+                                           prefWidth="120"
+                                           styleClass="form-input"/>
+
+                            </HBox>
+                        </VBox>
+
+                        <Label text="Nhập thời gian theo định dạng 24 giờ, ví dụ 09:30."
+                               styleClass="field-hint"/>
+
+                    </VBox>
+
+                    <Separator/>
+
+                    <!-- MESSAGE -->
+                    <Label fx:id="messageLabel"
+                           text=""
+                           wrapText="true"
+                           styleClass="message-label"/>
+
+                    <!-- BUTTONS -->
+                    <HBox alignment="CENTER_RIGHT"
+                          spacing="12"
+                          styleClass="form-actions">
+
+                        <Button text="Quay lại"
+                                onAction="#handleCancel"
+                                styleClass="cancel-button"/>
+
+                        <Button fx:id="createButton"
+                                text="TẠO PHIÊN ĐẤU GIÁ"
+                                onAction="#handleCreateAuction"
+                                styleClass="create-button"/>
+
+                    </HBox>
+
+                    <Label text="* Các trường bắt buộc phải nhập"
+                           styleClass="field-hint"/>
+
+                </VBox>
+            </content>
+
+        </ScrollPane>
+    </children>
+</VBox>
