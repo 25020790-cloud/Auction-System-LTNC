@@ -105,6 +105,7 @@
                         <exclude>client/HelloApplication.class</exclude>
                         <exclude>client/login/LoginController.class</exclude>
                         <exclude>client/register/RegisterController.class</exclude>
+                        <exclude>client/admin/AdminController*.class</exclude>
                         <exclude>client/seller/SellerProductController.class</exclude>
                         <exclude>client/auction/AuctionListController.class</exclude>
                         <exclude>client/auction/AuctionDetailController.class</exclude>
