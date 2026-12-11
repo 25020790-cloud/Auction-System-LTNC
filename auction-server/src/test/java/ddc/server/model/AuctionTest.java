@@ -69,6 +69,22 @@ class AuctionTest {
     }
 
     @Test
+    void testPlaceBid_AfterEndTime_ThrowsAuctionClosedException() {
+        long now = System.currentTimeMillis();
+        Seller seller = new Seller("ended-seller", "ended-seller", "password", "seller@example.com");
+        Auction auction = new Auction(
+                "ended-auction",
+                new Electronics("ended-item", "Laptop", "Test item", STARTING_PRICE, "TestBrand", 12),
+                seller,
+                now - 10_000L,
+                now - 1L);
+        assertTrue(auction.setStatus(AuctionStatus.RUNNING));
+
+        assertThrows(AuctionClosedException.class,
+                () -> auction.placeBid(createBid("after-end-bid", "bidder-1", 150.0)));
+    }
+
+    @Test
     void testPlaceBid_SellerCannotBidOnOwnAuction() {
         Seller seller = new Seller("seller-1", "seller", "password", "seller@example.com");
         Auction auction = new Auction(

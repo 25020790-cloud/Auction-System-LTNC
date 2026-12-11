@@ -41,6 +41,12 @@
     -fx-font-weight: normal;
 }
 
+.wallet-label {
+    -fx-text-fill: #F4C34E;
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+}
+
 .header-separator {
     -fx-font-size: 20px;
     -fx-text-fill: #FFFFFF;

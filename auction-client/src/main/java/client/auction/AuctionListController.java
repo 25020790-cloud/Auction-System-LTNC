@@ -23,6 +23,7 @@ import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 public class AuctionListController {
@@ -46,6 +47,12 @@ public class AuctionListController {
 
     @FXML
     private Label emptyLabel;
+
+    @FXML
+    private Label userLabel;
+
+    @FXML
+    private Label walletLabel;
 
     @FXML
     private ComboBox<String> categoryComboBox;
@@ -87,6 +94,10 @@ public class AuctionListController {
 
     // Lấy dữ liệu phiên đấu giá từ Server
     private void loadAuctionsFromServer() {
+        if (auctionClientService == null) {
+            return;
+        }
+
         Thread thread = new Thread(() -> {
 
             try {
@@ -129,6 +140,53 @@ public class AuctionListController {
 
         thread.setDaemon(true);
         thread.start();
+    }
+
+    private void handleServerPush(Response response) {
+        if (!(response.getData() instanceof Auction)) {
+            return;
+        }
+
+        Auction pushedAuction = (Auction) response.getData();
+        Platform.runLater(() -> {
+            refreshWalletFromAuction(pushedAuction);
+            for (int index = 0; index < auctionList.size(); index++) {
+                Auction currentAuction = auctionList.get(index);
+                if (currentAuction.getAuctionId().equals(pushedAuction.getAuctionId())) {
+                    auctionList.set(index, pushedAuction);
+                    updateStatistics();
+                    applyFilters();
+                    break;
+                }
+            }
+        });
+    }
+
+    private void refreshWalletFromAuction(Auction auction) {
+        if (currentUser == null || (auction.getStatus() != AuctionStatus.FINISHED
+                && auction.getStatus() != AuctionStatus.PAID)) {
+            return;
+        }
+        if ("Seller".equals(currentUser.getRole())
+                && auction.getSeller() != null
+                && currentUser.getUserId().equals(auction.getSeller().getUserId())) {
+            updateWalletLabel(auction.getSeller().getBalance());
+            return;
+        }
+        if ("Bidder".equals(currentUser.getRole()) && !auction.getBidHistory().isEmpty()) {
+            Bidder winner = auction.getBidHistory().get(auction.getBidHistory().size() - 1).getBidder();
+            if (winner != null && currentUser.getUserId().equals(winner.getUserId())) {
+                updateWalletLabel(winner.getBalance());
+            }
+        }
+    }
+
+    private void updateWalletLabel(Double balance) {
+        if (balance == null) {
+            walletLabel.setText("");
+            return;
+        }
+        walletLabel.setText("Ví: " + currencyFormat.format(balance) + " VNĐ");
     }
 
     // Cập nhật danh sách danh mục từ dữ liệu Server

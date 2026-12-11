@@ -8,13 +8,22 @@ import ddc.server.model.user.User;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.function.Consumer;
 
 public class AuctionClientService {
 
     private final SocketClient socketClientService;
 
     public AuctionClientService() {
-        socketClientService = new SocketClient();
+        this(new SocketClient());
+    }
+
+    /** Constructor used by tests and alternative client configurations. */
+    public AuctionClientService(SocketClient socketClientService) {
+        if (socketClientService == null) {
+            throw new IllegalArgumentException("Socket client is required");
+        }
+        this.socketClientService = socketClientService;
     }
 
     // Kết nối đến Server
@@ -25,6 +34,15 @@ public class AuctionClientService {
     // Kiểm tra kết nối
     public boolean isConnected() {
         return socketClientService.isConnected();
+    }
+
+    /** Registers a listener for server-side push events. */
+    public void addPushListener(Consumer<Response> listener) {
+        socketClientService.addPushListener(listener);
+    }
+
+    public void removePushListener(Consumer<Response> listener) {
+        socketClientService.removePushListener(listener);
     }
 
     // Đăng nhập
@@ -74,6 +92,16 @@ public class AuctionClientService {
             throws IOException, ClassNotFoundException {
 
         Request request = new Request(Request.Action.PLACE_BID, new Request.BidSubmission(auctionId, amount));
+
+        return socketClientService.sendRequest(request);
+    }
+
+    // Đăng ký mức giá tự động
+    public Response registerAutoBid(String auctionId, double maxBid, double increment)
+            throws IOException, ClassNotFoundException {
+
+        Request request = new Request(Request.Action.REGISTER_AUTO_BID,
+                new Request.AutoBidSubmission(auctionId, maxBid, increment));
 
         return socketClientService.sendRequest(request);
     }

@@ -5,7 +5,7 @@ import java.io.Serializable;
 public class Response implements Serializable {
     private static final long serialVersionUID = 1L;
 
-    public enum Type { REPLY, PUSH_BID_UPDATE, PUSH_AUCTION_CLOSED }
+    public enum Type { REPLY, PUSH_BID_UPDATE, PUSH_AUCTION_STATUS, PUSH_AUCTION_CLOSED }
 
     private boolean success;
     private String message;

@@ -6,6 +6,7 @@ import java.io.Serializable;
 
 public abstract class User implements Serializable {
     private static final long serialVersionUID = 1L;
+    public static final double INITIAL_WALLET_BALANCE = 100_000_000.0;
     protected String userId;
     protected String userName;
     /** Raw password is transient and is never written to storage or network responses. */

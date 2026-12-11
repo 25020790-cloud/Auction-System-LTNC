@@ -6,11 +6,17 @@ import ddc.server.exception.AuthenticationException;
 import ddc.server.exception.InvalidBidException;
 import ddc.server.model.Auction;
 import ddc.server.model.AuctionStatus;
+import ddc.server.model.AutoBidConfig;
 import ddc.server.model.Bid;
+import ddc.server.model.user.Bidder;
+import ddc.server.model.user.Seller;
 import ddc.server.model.user.User;
 import ddc.server.observer.AuctionObserver;
 
 import java.io.IOException;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -30,7 +36,10 @@ public class AuctionManager {
     private final List<User> users;
     private final StorageManager storageManager;
     private final Object persistenceLock = new Object();
+    private final Object walletLock = new Object();
     private final List<AuctionObserver> observers = new CopyOnWriteArrayList<>();
+    private final Map<String, Object> auctionOperationLocks = new ConcurrentHashMap<>();
+    private final AutoBidEngine autoBidEngine = new AutoBidEngine();
     private final AuctionScheduler scheduler;
 
     private AuctionManager() {
@@ -82,6 +91,12 @@ public class AuctionManager {
                         || user.getUserName().equals(existing.getUserName()));
         if (alreadyRegistered) {
             throw new IllegalArgumentException("User ID or username is already registered");
+        }
+
+        if (user instanceof Bidder) {
+            ((Bidder) user).setBalance(User.INITIAL_WALLET_BALANCE);
+        } else if (user instanceof Seller) {
+            ((Seller) user).setBalance(User.INITIAL_WALLET_BALANCE);
         }
 
         addUser(user);
@@ -161,7 +176,7 @@ public class AuctionManager {
         return true;
     }
 
-    /** Deletes an auction before it starts and before any bid has been accepted. */
+    /** Deletes an auction before it strts and before any bid has been accepted. */
     public synchronized boolean deleteAuction(String auctionId) {
         if (isBlank(auctionId)) {
             return false;
@@ -239,25 +254,99 @@ public class AuctionManager {
             throw new AuctionClosedException("Không tìm thấy phiên đấu giá với ID: " + auctionId);
         }
 
-        boolean accepted = auction.placeBid(bid);
-        if (accepted) {
-            persistState();
+        synchronized (operationLock(auctionId)) {
+            synchronized (walletLock) {
+                if (bid == null || bid.getBidder() == null) {
+                    throw new InvalidBidException("Bid hoặc người đấu giá không hợp lệ.");
+                }
+                Bidder authenticatedBidder = canonicalBidder(bid.getBidder());
+                bid.setBidder(authenticatedBidder);
+                double availableFunds = availableFundsForBidder(authenticatedBidder, auctionId);
+                if (bid.getAmount() > availableFunds) {
+                    throw new InvalidBidException("Số dư khả dụng không đủ cho mức giá này.");
+                }
+
+                boolean accepted = auction.placeBid(bid);
+                if (accepted) {
+                    extendAuctionForBid(auction, bid);
+                    autoBidEngine.processAuction(auction,
+                            bidder -> availableFundsForBidder(bidder, auctionId));
+                    persistState();
+                }
+                return accepted;
+            }
         }
-        return accepted;
     }
 
-    /** Confirms payment after an auction has finished. */
+    /** Registers or replaces a bidder's automatic bidding limit for an auction. */
+    public int registerAutoBid(String auctionId, Bidder bidder, double maxBid, double increment)
+            throws InvalidBidException, AuctionClosedException {
+        Auction auction = getAuctionById(auctionId);
+        if (auction == null) {
+            throw new AuctionClosedException("Không tìm thấy phiên đấu giá với ID: " + auctionId);
+        }
+        if (bidder == null || !bidder.isActive()) {
+            throw new InvalidBidException("Người đấu giá không hợp lệ hoặc không hoạt động.");
+        }
+        if (auction.isSeller(bidder)) {
+            throw new InvalidBidException("Người bán không thể tự đặt giá sản phẩm của mình.");
+        }
+        bidder = canonicalBidder(bidder);
+
+        synchronized (operationLock(auctionId)) {
+            synchronized (walletLock) {
+                AuctionStatus status = auction.getStatus();
+                if (status != AuctionStatus.OPEN && status != AuctionStatus.RUNNING) {
+                    throw new AuctionClosedException("Không thể đăng ký Auto-Bid khi phiên đã kết thúc.");
+                }
+                if (!Double.isFinite(maxBid) || maxBid <= auction.getCurrentPrice()) {
+                    throw new InvalidBidException("Giá tối đa phải cao hơn giá hiện tại.");
+                }
+                if (maxBid > availableFundsForBidder(bidder, auctionId)) {
+                    throw new InvalidBidException("Số dư khả dụng không đủ cho mức Auto-Bid tối đa này.");
+                }
+
+                auction.registerAutoBid(new AutoBidConfig(bidder, maxBid, increment, LocalDateTime.now()));
+                int automaticBidCount = autoBidEngine.processAuction(auction,
+                        candidate -> availableFundsForBidder(candidate, auctionId));
+                persistState();
+                return automaticBidCount;
+            }
+        }
+    }
+
+    /** Confirms payment after an auction has finished; already-paid auctions are idempotent. */
     public boolean confirmPayment(String auctionId) {
         Auction auction = getAuctionById(auctionId);
         if (auction == null) {
             return false;
         }
 
-        boolean changed = auction.setStatus(AuctionStatus.PAID);
-        if (changed) {
-            persistState();
+        synchronized (operationLock(auctionId)) {
+            synchronized (walletLock) {
+                if (auction.getStatus() == AuctionStatus.PAID) {
+                    return true;
+                }
+                if (auction.getStatus() != AuctionStatus.FINISHED) {
+                    return false;
+                }
+                if (!auction.getBidHistory().isEmpty()) {
+                    return settleFinishedAuction(auction);
+                }
+                if (!auction.setStatus(AuctionStatus.PAID, false)) {
+                    return false;
+                }
+                try {
+                    persistState();
+                    auction.notifyObservers(auction, null);
+                    return true;
+                } catch (RuntimeException exception) {
+                    auction.rollbackPaidStatus();
+                    auction.rollbackPaymentSettlement();
+                    throw exception;
+                }
+            }
         }
-        return changed;
     }
 
     public boolean confirmPayment(int auctionId) {
@@ -271,11 +360,18 @@ public class AuctionManager {
             return false;
         }
 
-        boolean changed = auction.setStatus(AuctionStatus.CANCELED);
-        if (changed) {
-            persistState();
+        synchronized (operationLock(auctionId)) {
+            synchronized (walletLock) {
+                if (auction.isPaymentSettled()) {
+                    return false;
+                }
+                boolean changed = auction.setStatus(AuctionStatus.CANCELED);
+                if (changed) {
+                    persistState();
+                }
+                return changed;
+            }
         }
-        return changed;
     }
 
     public boolean cancelAuction(int auctionId) {
@@ -305,31 +401,44 @@ public class AuctionManager {
     }
 
     /**
-     * Auction tự chuyển OPEN -> RUNNING và RUNNING -> FINISHED theo thời gian hiện tại.
-     * Nếu hết giờ mà chưa có lượt đặt giá, phiên được chuyển sang CANCELED.
+     * Advances auction states by time. A finished auction with bids is settled and changed to PAID;
+     * an auction that expires without bids is canceled.
      */
     public void checkAuctionStatuses() {
         long currentTime = System.currentTimeMillis();
         boolean statusChanged = false;
 
         for (Auction auction : auctions.values()) {
-            AuctionStatus currentStatus = auction.getStatus();
-            boolean expiredWithoutBids = (currentStatus == AuctionStatus.OPEN
-                    || currentStatus == AuctionStatus.RUNNING)
-                    && currentTime >= auction.getEndTime()
-                    && auction.getBidHistory().isEmpty();
+            synchronized (operationLock(auction.getAuctionId())) {
+                synchronized (walletLock) {
+                    AuctionStatus currentStatus = auction.getStatus();
+                    boolean expiredWithoutBids = (currentStatus == AuctionStatus.OPEN
+                            || currentStatus == AuctionStatus.RUNNING)
+                            && currentTime >= auction.getEndTime()
+                            && auction.getBidHistory().isEmpty();
 
-            if (expiredWithoutBids) {
-                if (auction.setStatus(AuctionStatus.CANCELED)) {
-                    statusChanged = true;
+                    if (expiredWithoutBids) {
+                        if (auction.setStatus(AuctionStatus.CANCELED)) {
+                            statusChanged = true;
+                        }
+                        continue;
+                    }
+
+                    AuctionStatus previousStatus = auction.getStatus();
+                    auction.checkTimeAndUpdateStatus(currentTime);
+                    AuctionStatus newStatus = auction.getStatus();
+                    if (previousStatus != newStatus) {
+                        statusChanged = true;
+                        if (newStatus == AuctionStatus.RUNNING) {
+                            autoBidEngine.processAuction(auction,
+                                    bidder -> availableFundsForBidder(bidder, auction.getAuctionId()));
+                        }
+                    }
+                    if (newStatus == AuctionStatus.FINISHED
+                            && settleFinishedAuction(auction)) {
+                        statusChanged = true;
+                    }
                 }
-                continue;
-            }
-
-            AuctionStatus previousStatus = auction.getStatus();
-            auction.checkTimeAndUpdateStatus(currentTime);
-            if (previousStatus != auction.getStatus()) {
-                statusChanged = true;
             }
         }
 
@@ -346,23 +455,169 @@ public class AuctionManager {
             for (Auction auction : storageManager.loadAuctions()) {
                 auctions.put(auction.getAuctionId(), auction);
             }
+            Map<String, User> usersById = new ConcurrentHashMap<>();
+            for (User user : users) {
+                if (user.getUserId() != null) {
+                    usersById.put(user.getUserId(), user);
+                }
+            }
+            for (Auction auction : auctions.values()) {
+                auction.rebindUsers(usersById);
+            }
         } catch (IOException | ClassNotFoundException exception) {
             throw new IllegalStateException("Could not load auction data from storage", exception);
         }
     }
 
     public void persistState() {
-        synchronized (persistenceLock) {
-            try {
-                storageManager.saveAll(new ArrayList<>(users), new ArrayList<>(auctions.values()));
-            } catch (IOException exception) {
-                throw new IllegalStateException("Could not save auction data to storage", exception);
+        synchronized (walletLock) {
+            synchronized (persistenceLock) {
+                try {
+                    storageManager.saveAll(new ArrayList<>(users), new ArrayList<>(auctions.values()));
+                } catch (IOException exception) {
+                    throw new IllegalStateException("Could not save auction data to storage", exception);
+                }
             }
         }
     }
 
     private boolean isBlank(String value) {
         return value == null || value.trim().isEmpty();
+    }
+
+    private Object operationLock(String auctionId) {
+        return auctionOperationLocks.computeIfAbsent(auctionId, ignored -> new Object());
+    }
+
+    /** Funds left after reserving each bidder's maximum possible spend in other auctions. */
+    private double availableFundsForBidder(Bidder bidder, String excludedAuctionId) {
+        if (bidder == null) {
+            return 0;
+        }
+        double reserved = 0;
+        for (Auction otherAuction : auctions.values()) {
+            if (Objects.equals(excludedAuctionId, otherAuction.getAuctionId())) {
+                continue;
+            }
+            AuctionStatus status = otherAuction.getStatus();
+            if (status != AuctionStatus.OPEN && status != AuctionStatus.RUNNING
+                    && status != AuctionStatus.FINISHED) {
+                continue;
+            }
+            if (status == AuctionStatus.FINISHED && otherAuction.isPaymentSettled()) {
+                continue;
+            }
+
+            double auctionCommitment = 0;
+            List<Bid> history = otherAuction.getBidHistory();
+            if (!history.isEmpty()) {
+                Bid leadingBid = history.get(history.size() - 1);
+                if (sameUser(leadingBid.getBidder(), bidder)) {
+                    auctionCommitment = leadingBid.getAmount();
+                }
+            }
+            if (status == AuctionStatus.OPEN || status == AuctionStatus.RUNNING) {
+                for (AutoBidConfig config : otherAuction.getAutoBidConfigs()) {
+                    if (sameUser(config.getBidder(), bidder)) {
+                        auctionCommitment = Math.max(auctionCommitment, config.getMaxBid());
+                    }
+                }
+            }
+            reserved += auctionCommitment;
+        }
+        return Math.max(0, bidder.getBalance() - reserved);
+    }
+
+    /** Transfers the winning amount once and persists the auction as PAID. */
+    private boolean settleFinishedAuction(Auction auction) {
+        if (auction.getStatus() != AuctionStatus.FINISHED) {
+            return false;
+        }
+        List<Bid> history = auction.getBidHistory();
+        if (history.isEmpty()) {
+            return false;
+        }
+
+        boolean alreadySettled = auction.isPaymentSettled();
+        Bidder bidder = null;
+        Seller seller = null;
+        double bidderBalanceBefore = 0;
+        double sellerBalanceBefore = 0;
+        if (!alreadySettled) {
+            Bid winningBid = history.get(history.size() - 1);
+            bidder = canonicalBidder(winningBid.getBidder());
+            seller = canonicalSeller(auction.getSeller());
+            double amount = winningBid.getAmount();
+            if (bidder == null || seller == null || sameUser(bidder, seller)
+                    || !Double.isFinite(amount) || amount <= 0 || bidder.getBalance() < amount
+                    || !Double.isFinite(seller.getBalance() + amount)) {
+                return false;
+            }
+
+            bidderBalanceBefore = bidder.getBalance();
+            sellerBalanceBefore = seller.getBalance();
+            if (!bidder.withdraw(amount)) {
+                return false;
+            }
+            seller.addBalance(amount);
+        }
+        if (!auction.setStatus(AuctionStatus.PAID, false)) {
+            if (!alreadySettled) {
+                bidder.setBalance(bidderBalanceBefore);
+                seller.setBalance(sellerBalanceBefore);
+            }
+            return false;
+        }
+
+        try {
+            persistState();
+            auction.notifyObservers(auction, null);
+            return true;
+        } catch (RuntimeException exception) {
+            auction.rollbackPaidStatus();
+            if (!alreadySettled) {
+                bidder.setBalance(bidderBalanceBefore);
+                seller.setBalance(sellerBalanceBefore);
+                auction.rollbackPaymentSettlement();
+            }
+            throw exception;
+        }
+    }
+
+    private Bidder canonicalBidder(Bidder bidder) {
+        if (bidder == null) {
+            return null;
+        }
+        return users.stream()
+                .filter(user -> user instanceof Bidder && Objects.equals(user.getUserId(), bidder.getUserId()))
+                .map(user -> (Bidder) user)
+                .findFirst()
+                .orElse(bidder);
+    }
+
+    private Seller canonicalSeller(Seller seller) {
+        if (seller == null) {
+            return null;
+        }
+        return users.stream()
+                .filter(user -> user instanceof Seller && Objects.equals(user.getUserId(), seller.getUserId()))
+                .map(user -> (Seller) user)
+                .findFirst()
+                .orElse(seller);
+    }
+
+    private boolean sameUser(User first, User second) {
+        return first != null && second != null && first.getUserId() != null
+                && first.getUserId().equals(second.getUserId());
+    }
+
+    private void extendAuctionForBid(Auction auction, Bid bid) {
+        LocalDateTime bidTime = LocalDateTime.ofInstant(
+                Instant.ofEpochMilli(bid.getTimestamp()), ZoneId.systemDefault());
+        if (auction.extendEndTimeIfNeeded(bidTime)) {
+            // Push the updated auction so clients receive the extended endTime immediately.
+            auction.notifyObservers(auction, bid);
+        }
     }
 
     private void ensureAuctionEditable(Auction auction) {

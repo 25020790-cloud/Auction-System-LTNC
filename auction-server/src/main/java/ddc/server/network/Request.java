@@ -11,7 +11,8 @@ public class Request implements Serializable {
         REGISTER,
         GET_ALL_AUCTIONS,
         CREATE_AUCTION,
-        PLACE_BID
+        PLACE_BID,
+        REGISTER_AUTO_BID
     }
 
     /** Payload used for a LOGIN request. */
@@ -53,6 +54,33 @@ public class Request implements Serializable {
 
         public double getAmount() {
             return amount;
+        }
+    }
+
+    /** Payload used to register an automatic bid after the connection has logged in. */
+    public static final class AutoBidSubmission implements Serializable {
+        private static final long serialVersionUID = 1L;
+
+        private final String auctionId;
+        private final double maxBid;
+        private final double increment;
+
+        public AutoBidSubmission(String auctionId, double maxBid, double increment) {
+            this.auctionId = auctionId;
+            this.maxBid = maxBid;
+            this.increment = increment;
+        }
+
+        public String getAuctionId() {
+            return auctionId;
+        }
+
+        public double getMaxBid() {
+            return maxBid;
+        }
+
+        public double getIncrement() {
+            return increment;
         }
     }
 
