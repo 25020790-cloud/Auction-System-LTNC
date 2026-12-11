@@ -129,10 +129,24 @@ public class AuctionManager {
         if (auction == null || isBlank(auction.getAuctionId())) {
             throw new IllegalArgumentException("Auction and auctionId are required");
         }
+
+        if (auction.getItem() == null || auction.getSeller() == null) {
+            throw new IllegalArgumentException("Item and seller are required");
+        }
+
+        if (!Double.isFinite(auction.getItem().getStartingPrice())
+                || auction.getItem().getStartingPrice() <= 0) {
+            throw new IllegalArgumentException("Starting price must be positive");
+        }
+
         if (auctions.putIfAbsent(auction.getAuctionId(), auction) != null) {
             throw new IllegalArgumentException("Auction ID is already registered");
         }
-        for (AuctionObserver observer : observers) auction.attach(observer);
+
+        for (AuctionObserver observer : observers) {
+            auction.attach(observer);
+        }
+
         persistState();
     }
 

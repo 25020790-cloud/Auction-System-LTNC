@@ -48,8 +48,8 @@ public class Auction extends AuctionSubject  implements Serializable {
         if (auctionId == null || auctionId.trim().isEmpty()) {
             throw new IllegalArgumentException("Auction ID is required");
         }
-        if (item == null || seller == null) {
-            throw new IllegalArgumentException("Item and seller are required");
+        if (item == null) {
+            throw new IllegalArgumentException("Item is required");
         }
         if (!Double.isFinite(item.getStartingPrice()) || item.getStartingPrice() <= 0) {
             throw new IllegalArgumentException("Starting price must be a positive finite number");

@@ -1,25 +1,21 @@
 package client.auction;
 
+import client.seller.SellerProductController;
 import client.service.AuctionClientService;
 import ddc.server.model.Auction;
 import ddc.server.model.AuctionStatus;
 import ddc.server.model.item.Item;
-import ddc.server.model.user.Bidder;
-import ddc.server.network.Response;
 import ddc.server.network.UserView;
 
 import javafx.application.Platform;
 import javafx.fxml.FXML;
-import javafx.scene.control.Alert;
-import javafx.scene.control.Button;
-import javafx.scene.control.ComboBox;
-import javafx.scene.control.Label;
-import javafx.scene.control.TextField;
+import javafx.scene.control.*;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.VBox;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.stage.Stage;
 
 import java.io.IOException;
 
@@ -64,17 +60,27 @@ public class AuctionListController {
     @FXML
     private ComboBox<String> statusComboBox;
 
+    @FXML
+    private Button createAuctionButton;
+
+    @FXML
+    private Label userLabel;
+
+    @FXML
+    private VBox balanceBox;
+
+    @FXML
+    private Label balanceLabel;
+
     //Dữ liệu phiên đấu giá nhận từ server
     private final List<Auction> auctionList = new ArrayList<>();
 
     //Định dạng tiền Việt Nam//
     private final NumberFormat currencyFormat = NumberFormat.getNumberInstance(new Locale("vi", "VN"));
 
-    // Service giao tiếp với Server, được truyền từ LoginController sau khi đăng nhập.
+    // Service giao tiếp với Server
     private AuctionClientService auctionClientService;
-    private UserView currentUser;
-    private boolean initialized;
-    private final Consumer<Response> pushListener = this::handleServerPush;
+    private UserView authenticatedUser;
 
     //Khởi tạo giao diện
     public void initialize() {
@@ -84,34 +90,6 @@ public class AuctionListController {
         statusComboBox.setValue("Tất cả trạng thái");
         updateStatistics();
         applyFilters();
-        initialized = true;
-    }
-
-    /** Reuses the authenticated Socket connection created by LoginController. */
-    public void setAuctionClientService(AuctionClientService service) {
-        if (service == null) {
-            throw new IllegalArgumentException("Auction client service is required");
-        }
-
-        if (auctionClientService != null) {
-            auctionClientService.removePushListener(pushListener);
-        }
-        auctionClientService = service;
-        auctionClientService.addPushListener(pushListener);
-
-        if (initialized) {
-            loadAuctionsFromServer();
-        }
-    }
-
-    /** Displays the signed-in user's name and wallet balance in the header. */
-    public void setCurrentUser(UserView user) {
-        currentUser = user;
-        if (user == null) {
-            return;
-        }
-        userLabel.setText("Xin chào, " + user.getUserName());
-        updateWalletLabel(user.getWalletBalance());
     }
 
     // Lấy dữ liệu phiên đấu giá từ Server
@@ -124,7 +102,11 @@ public class AuctionListController {
 
             try {
                 // Kết nối Server
-                auctionClientService.connect();
+                if (!auctionClientService.isConnected()) {
+                    throw new IOException(
+                            "Kết nối Server đã bị đóng. Vui lòng đăng nhập lại."
+                    );
+                }
 
                 // Yêu cầu lấy danh sách phiên đấu giá
                 List<Auction> auctions = auctionClientService.getAllAuctions();
@@ -209,7 +191,6 @@ public class AuctionListController {
 
     // Cập nhật danh sách danh mục từ dữ liệu Server
     private void updateCategoryList() {
-
         categoryComboBox.getItems().clear();
         categoryComboBox.getItems().add("Tất cả danh mục");
 
@@ -347,7 +328,6 @@ public class AuctionListController {
 
     //Tạo thẻ giao diện
     private VBox createAuctionCard(Auction auction) {
-
         Item item = auction.getItem();
 
         // Thẻ chính
@@ -423,7 +403,6 @@ public class AuctionListController {
 
     //Thông tin phiên
     private void showAuctionDetails(Auction auction) {
-
         Item item = auction.getItem();
 
         String name = item != null ? item.getName() : "Chưa có tên";
@@ -457,16 +436,40 @@ public class AuctionListController {
     //Đăng xuất
     @FXML
     private void handleLogout() {
+        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
+        confirm.setTitle("Đăng xuất");
+        confirm.setHeaderText("Bạn có chắc chắn muốn đăng xuất?");
+        confirm.setContentText("Bạn sẽ quay về màn hình đăng nhập.");
 
-        if (auctionClientService != null) {
-            auctionClientService.disconnect();
+        if (confirm.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) {
+            return;
         }
 
-        Alert alert = new Alert(Alert.AlertType.INFORMATION);
-        alert.setTitle("Đăng xuất");
-        alert.setHeaderText(null);
-        alert.setContentText("Chức năng đăng xuất sẽ được hoàn thiện sau.");
-        alert.showAndWait();
+        try {
+            // Ngắt kết nối với Server
+            if (auctionClientService != null) {
+                auctionClientService.disconnect();
+            }
+
+            // Quay về màn hình đăng nhập
+            FXMLLoader loader = new FXMLLoader(
+                    getClass().getResource("/client/views/login/login-view.fxml")
+            );
+
+            Parent root = loader.load();
+
+            Stage stage = (Stage) auctionCards.getScene().getWindow();
+            stage.setScene(new Scene(root));
+            stage.setTitle("Auction - Đăng nhập");
+            stage.show();
+
+        } catch (IOException e) {
+            Alert alert = new Alert(Alert.AlertType.ERROR);
+            alert.setTitle("Lỗi");
+            alert.setHeaderText("Không thể đăng xuất");
+            alert.setContentText(e.getMessage());
+            alert.showAndWait();
+        }
     }
 
     private void openAuctionDetail(Auction auction) {
@@ -477,9 +480,7 @@ public class AuctionListController {
             Parent listRoot = scene.getRoot();
 
             // Tải giao diện chi tiết phiên đấu giá
-            FXMLLoader loader = new FXMLLoader(
-                    getClass().getResource("/client/views/auction-detail-view.fxml")
-            );
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/client/views/auction/auction-detail-view.fxml"));
 
             Parent detailRoot = loader.load();
 
@@ -504,6 +505,66 @@ public class AuctionListController {
             alert.setHeaderText("Không thể mở chi tiết phiên đấu giá");
             alert.setContentText(e.getMessage());
             alert.showAndWait();
+        }
+    }
+
+    //Nhận phiên đăng nhập
+    public void setSession(AuctionClientService service, UserView user) {
+        this.auctionClientService = service;
+        this.authenticatedUser = user;
+        boolean isSeller = "Seller".equals(user.getRole());
+        createAuctionButton.setVisible(isSeller);
+        createAuctionButton.setManaged(isSeller);
+        loadAuctionsFromServer();
+    }
+
+    @FXML
+    private void openCreateAuction() {
+        if (authenticatedUser == null || !"Seller".equals(authenticatedUser.getRole())) {
+            return;
+        }
+
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/client/views/seller/seller-product-view.fxml"));
+
+            Parent root = loader.load();
+
+            SellerProductController controller = loader.getController();
+
+            controller.setSession(auctionClientService, authenticatedUser);
+
+            Stage stage = (Stage) auctionCards.getScene().getWindow();
+
+            stage.setScene(new Scene(root));
+            stage.setTitle("Auction - Tạo phiên đấu giá");
+
+        } catch (IOException e) {
+
+            Alert alert = new Alert(Alert.AlertType.ERROR);
+            alert.setTitle("Lỗi");
+            alert.setHeaderText("Không thể mở màn hình tạo phiên đấu giá");
+            alert.setContentText(e.getMessage());
+            alert.showAndWait();
+        }
+    }
+
+    //Thông tin người dùng
+    private void displayUserInfo() {
+        if (authenticatedUser == null) {
+            return;
+        }
+
+        userLabel.setText("Xin chào, " + authenticatedUser.getUserName());
+
+        boolean isBidder = "Bidder".equals(authenticatedUser.getRole());
+
+        balanceBox.setVisible(isBidder);
+        balanceBox.setManaged(isBidder);
+
+        if (isBidder) {
+            balanceLabel.setText(
+                    currencyFormat.format(authenticatedUser.getBalance()) + " VNĐ"
+            );
         }
     }
 }

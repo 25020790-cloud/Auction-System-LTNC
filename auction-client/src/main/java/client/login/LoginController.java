@@ -1,20 +1,22 @@
 package client.login;
 
 import client.auction.AuctionListController;
-import client.service.AuctionClientService;
 import client.service.AuthService;
-import ddc.server.network.Response;
+import client.service.AuctionClientService;
+
 import ddc.server.network.UserView;
+import ddc.server.network.Response;
+
 import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
+import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.scene.layout.StackPane;
 import javafx.scene.image.ImageView;
-import javafx.scene.Scene;
 import javafx.stage.Stage;
 import java.io.IOException;
 
@@ -43,9 +45,7 @@ public class LoginController {
     @FXML
     private Button loginButton;
 
-    //Đối tượng xử lý xác thực
     private final AuthService authService = new AuthService();
-    private final AuctionClientService auctionClientService = new AuctionClientService();
 
     @FXML
     public void initialize() {
@@ -59,90 +59,181 @@ public class LoginController {
         String username = emailField.getText();
         String password = passwordField.getText();
 
+        // Kiểm tra dữ liệu đầu vào
         String errorMessage = authService.validateLoginInput(username, password);
 
         if (errorMessage != null) {
-            Alert alert = new Alert(Alert.AlertType.WARNING);
-            alert.setTitle("Thông báo");
-            alert.setHeaderText(null);
-            alert.setContentText(errorMessage);
-            alert.showAndWait();
-
+            showAlert(
+                    Alert.AlertType.WARNING,
+                    "Thông báo",
+                    errorMessage
+            );
             return;
         }
 
+        // Vô hiệu hóa nút trong khi đăng nhập
         loginButton.setDisable(true);
-        Thread loginThread = new Thread(() -> {
-            try {
-                auctionClientService.connect();
-                Response response = auctionClientService.login(username, password);
 
-                if (!response.isSuccess()) {
-                    auctionClientService.disconnect();
-                    showLoginError(response.getMessage());
+        // Xử lý giao tiếp mạng trên luồng nền
+        Thread loginThread = new Thread(() -> {
+
+            AuctionClientService service = new AuctionClientService();
+
+            try {
+
+                // Bước 1: Kết nối Server
+                service.connect();
+
+                // Bước 2: Gửi yêu cầu đăng nhập
+                Response response = service.login(username, password);
+
+                // Bước 3: Kiểm tra kết quả
+                if (response == null || !response.isSuccess()) {
+
+                    service.disconnect();
+
+                    String message = response == null
+                            ? "Không nhận được phản hồi từ Server."
+                            : response.getMessage();
+
+                    Platform.runLater(() -> {
+                        loginButton.setDisable(false);
+
+                        showAlert(
+                                Alert.AlertType.ERROR,
+                                "Đăng nhập thất bại",
+                                message
+                        );
+                    });
+
                     return;
                 }
 
-                UserView currentUser = (UserView) response.getData();
-                Platform.runLater(() -> openAuctionScreen(currentUser));
-            } catch (IOException | ClassNotFoundException exception) {
-                auctionClientService.disconnect();
-                showLoginError("Không thể đăng nhập vào Server: " + exception.getMessage());
+                // Lấy thông tin User do Server trả về
+                if (!(response.getData() instanceof UserView)) {
+                    service.disconnect();
+
+                    Platform.runLater(() -> {
+                        loginButton.setDisable(false);
+
+                        showAlert(
+                                Alert.AlertType.ERROR,
+                                "Lỗi",
+                                "Dữ liệu người dùng từ Server không hợp lệ."
+                        );
+                    });
+
+                    return;
+                }
+
+                UserView authenticatedUser = (UserView) response.getData();
+
+                // Mở màn hình chính trên JavaFX Thread
+                Platform.runLater(() ->
+                        openAuctionScreen(service, authenticatedUser)
+                );
+
+            } catch (Exception e) {
+
+                service.disconnect();
+
+                Platform.runLater(() -> {
+                    loginButton.setDisable(false);
+
+                    showAlert(
+                            Alert.AlertType.ERROR,
+                            "Lỗi kết nối",
+                            "Không thể đăng nhập: " + e.getMessage()
+                    );
+                });
             }
-        }, "login-request");
+
+        }, "Login-Thread");
+
         loginThread.setDaemon(true);
         loginThread.start();
     }
 
-    private void openAuctionScreen(UserView currentUser) {
+    // Mở màn hình danh sách phiên đấu giá
+    private void openAuctionScreen(
+            AuctionClientService service,
+            UserView authenticatedUser) {
+
         try {
+
             FXMLLoader loader = new FXMLLoader(
-                    getClass().getResource("/client/views/auction/auction-view.fxml"));
+                    getClass().getResource(
+                            "/client/views/auction/auction-view.fxml"
+                    )
+            );
+
             Parent root = loader.load();
-            AuctionListController controller = loader.getController();
-            controller.setCurrentUser(currentUser);
-            controller.setAuctionClientService(auctionClientService);
+
+            // Lấy Controller màn hình danh sách
+            AuctionListController controller =
+                    loader.getController();
+
+            // Truyền kết nối và User đã xác thực
+            controller.setSession(service, authenticatedUser);
+
+            Scene scene = new Scene(root);
 
             Stage stage = (Stage) loginButton.getScene().getWindow();
-            stage.setScene(new Scene(root));
+
+            stage.setScene(scene);
             stage.setTitle("Auction System");
             stage.setMaximized(true);
-        } catch (IOException exception) {
-            auctionClientService.disconnect();
-            showLoginError("Không thể mở màn hình đấu giá: " + exception.getMessage());
-        }
-    }
 
-    private void showLoginError(String message) {
-        Platform.runLater(() -> {
+        } catch (IOException e) {
+
+            service.disconnect();
+
             loginButton.setDisable(false);
-            Alert alert = new Alert(Alert.AlertType.ERROR);
-            alert.setTitle("Đăng nhập thất bại");
-            alert.setHeaderText(null);
-            alert.setContentText(message);
-            alert.showAndWait();
-        });
+
+            showAlert(
+                    Alert.AlertType.ERROR,
+                    "Lỗi",
+                    "Không thể mở màn hình đấu giá: " + e.getMessage()
+            );
+        }
     }
 
     @FXML
     private void handleOpenRegister() {
+
         try {
-            FXMLLoader loader = new FXMLLoader(getClass().getResource("/client/views/register/register-view.fxml"));
+
+            FXMLLoader loader = new FXMLLoader(
+                    getClass().getResource("/client/views/register/register-view.fxml"
+                    )
+            );
 
             Scene scene = new Scene(loader.load());
 
             Stage stage = (Stage) loginButton.getScene().getWindow();
+
             stage.setScene(scene);
             stage.setTitle("Auction - Đăng ký");
 
         } catch (IOException e) {
-            e.printStackTrace();
 
-            Alert alert = new Alert(Alert.AlertType.ERROR);
-            alert.setTitle("Lỗi");
-            alert.setHeaderText("Không thể mở màn hình đăng ký");
-            alert.setContentText(e.getMessage());
-            alert.showAndWait();
+            showAlert(
+                    Alert.AlertType.ERROR,
+                    "Lỗi",
+                    "Không thể mở màn hình đăng ký: " + e.getMessage()
+            );
         }
+    }
+
+    private void showAlert(
+            Alert.AlertType type,
+            String title,
+            String message) {
+
+        Alert alert = new Alert(type);
+        alert.setTitle(title);
+        alert.setHeaderText(null);
+        alert.setContentText(message);
+        alert.showAndWait();
     }
 }
