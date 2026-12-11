@@ -147,6 +147,22 @@ public class AuctionDetailController {
         displayAuctionDetails();
     }
 
+    private void handleServerPush(Response response) {
+        if (!(response.getData() instanceof Auction) || auction == null) {
+            return;
+        }
+
+        Auction pushedAuction = (Auction) response.getData();
+        if (!auction.getAuctionId().equals(pushedAuction.getAuctionId())) {
+            return;
+        }
+
+        Platform.runLater(() -> {
+            auction = pushedAuction;
+            displayAuctionDetails();
+        });
+    }
+
     // HIỂN THỊ THÔNG TIN PHIÊN
     private void displayAuctionDetails() {
 

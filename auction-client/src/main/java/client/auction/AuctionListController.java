@@ -5,6 +5,8 @@ import client.service.AuctionClientService;
 import ddc.server.model.Auction;
 import ddc.server.model.AuctionStatus;
 import ddc.server.model.item.Item;
+import ddc.server.model.user.Bidder;
+import ddc.server.network.Response;
 import ddc.server.network.UserView;
 
 import javafx.application.Platform;
@@ -52,9 +54,6 @@ public class AuctionListController {
     private Label userLabel;
 
     @FXML
-    private Label walletLabel;
-
-    @FXML
     private ComboBox<String> categoryComboBox;
 
     @FXML
@@ -62,9 +61,6 @@ public class AuctionListController {
 
     @FXML
     private Button createAuctionButton;
-
-    @FXML
-    private Label userLabel;
 
     @FXML
     private VBox balanceBox;
@@ -81,6 +77,7 @@ public class AuctionListController {
     // Service giao tiếp với Server
     private AuctionClientService auctionClientService;
     private UserView authenticatedUser;
+    private final Consumer<Response> pushListener = this::handleServerPush;
 
     //Khởi tạo giao diện
     public void initialize() {
@@ -163,19 +160,19 @@ public class AuctionListController {
     }
 
     private void refreshWalletFromAuction(Auction auction) {
-        if (currentUser == null || (auction.getStatus() != AuctionStatus.FINISHED
+        if (authenticatedUser == null || (auction.getStatus() != AuctionStatus.FINISHED
                 && auction.getStatus() != AuctionStatus.PAID)) {
             return;
         }
-        if ("Seller".equals(currentUser.getRole())
+        if ("Seller".equals(authenticatedUser.getRole())
                 && auction.getSeller() != null
-                && currentUser.getUserId().equals(auction.getSeller().getUserId())) {
+                && authenticatedUser.getUserId().equals(auction.getSeller().getUserId())) {
             updateWalletLabel(auction.getSeller().getBalance());
             return;
         }
-        if ("Bidder".equals(currentUser.getRole()) && !auction.getBidHistory().isEmpty()) {
+        if ("Bidder".equals(authenticatedUser.getRole()) && !auction.getBidHistory().isEmpty()) {
             Bidder winner = auction.getBidHistory().get(auction.getBidHistory().size() - 1).getBidder();
-            if (winner != null && currentUser.getUserId().equals(winner.getUserId())) {
+            if (winner != null && authenticatedUser.getUserId().equals(winner.getUserId())) {
                 updateWalletLabel(winner.getBalance());
             }
         }
@@ -183,10 +180,10 @@ public class AuctionListController {
 
     private void updateWalletLabel(Double balance) {
         if (balance == null) {
-            walletLabel.setText("");
+            balanceLabel.setText("");
             return;
         }
-        walletLabel.setText("Ví: " + currencyFormat.format(balance) + " VNĐ");
+        balanceLabel.setText(currencyFormat.format(balance) + " VNĐ");
     }
 
     // Cập nhật danh sách danh mục từ dữ liệu Server
@@ -510,11 +507,16 @@ public class AuctionListController {
 
     //Nhận phiên đăng nhập
     public void setSession(AuctionClientService service, UserView user) {
+        if (auctionClientService != null) {
+            auctionClientService.removePushListener(pushListener);
+        }
         this.auctionClientService = service;
         this.authenticatedUser = user;
+        auctionClientService.addPushListener(pushListener);
         boolean isSeller = "Seller".equals(user.getRole());
         createAuctionButton.setVisible(isSeller);
         createAuctionButton.setManaged(isSeller);
+        displayUserInfo();
         loadAuctionsFromServer();
     }
 
@@ -556,15 +558,10 @@ public class AuctionListController {
 
         userLabel.setText("Xin chào, " + authenticatedUser.getUserName());
 
-        boolean isBidder = "Bidder".equals(authenticatedUser.getRole());
-
-        balanceBox.setVisible(isBidder);
-        balanceBox.setManaged(isBidder);
-
-        if (isBidder) {
-            balanceLabel.setText(
-                    currencyFormat.format(authenticatedUser.getBalance()) + " VNĐ"
-            );
-        }
+        Double walletBalance = authenticatedUser.getWalletBalance();
+        boolean hasWallet = walletBalance != null;
+        balanceBox.setVisible(hasWallet);
+        balanceBox.setManaged(hasWallet);
+        updateWalletLabel(walletBalance);
     }
 }

@@ -40,7 +40,8 @@
 
                 <Region HBox.hgrow="ALWAYS"/>
 
-                <Label text="Xin chào, Người dùng"
+                <Label fx:id="userLabel"
+                       text="Xin chào, Người dùng"
                        styleClass="user-label"/>
                 <VBox fx:id="balanceBox"
                       alignment="CENTER"
