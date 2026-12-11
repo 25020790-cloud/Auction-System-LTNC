@@ -1,0 +1,133 @@
+/*REGISTER SCREEN - BLUE & WHITE*/
+
+.root {
+    -fx-font-family: "Segoe UI";
+    -fx-background-color: #F1F5F9;
+}
+
+/* MAIN CONTAINER */
+.register-container {
+    -fx-background-color: #FFFFFF;
+    -fx-padding: 35;
+    -fx-spacing: 0;
+}
+
+/*LEFT PANEL*/
+.register-left {
+    -fx-background-color: linear-gradient(to bottom right, #1E40AF, #2563EB);
+    -fx-padding: 45 35;
+    -fx-pref-width: 420;
+    -fx-background-radius: 14 0 0 14;
+}
+
+.welcome-title {
+    -fx-text-fill: #FFFFFF;
+    -fx-font-size: 27px;
+    -fx-font-weight: bold;
+    -fx-text-alignment: center;
+}
+
+.welcome-description {
+    -fx-text-fill: #DBEAFE;
+    -fx-font-size: 14px;
+    -fx-text-alignment: center;
+}
+
+/*RIGHT PANEL*/
+.register-right {
+    -fx-background-color: #FFFFFF;
+    -fx-padding: 25 45;
+    -fx-pref-width: 480;
+}
+
+.form-title {
+    -fx-text-fill: #1E3A8A;
+    -fx-font-size: 27px;
+    -fx-font-weight: bold;
+}
+
+.form-description {
+    -fx-text-fill: #64748B;
+    -fx-font-size: 13px;
+}
+
+/* FORM LABELS*/
+.field-label {
+    -fx-text-fill: #334155;
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+}
+
+/*INPUT FIELDS*/
+.input-field {
+    -fx-background-color: #F8FAFC;
+    -fx-border-color: #CBD5E1;
+    -fx-border-radius: 7;
+    -fx-background-radius: 7;
+    -fx-padding: 11 13;
+    -fx-font-size: 13px;
+    -fx-text-fill: #1E293B;
+    -fx-prompt-text-fill: #94A3B8;
+}
+
+.input-field:focused {
+    -fx-background-color: #FFFFFF;
+    -fx-border-color: #2563EB;
+    -fx-border-width: 1.5;
+}
+
+/*ACCOUNT TYPE*/
+.account-radio {
+    -fx-text-fill: #334155;
+    -fx-font-size: 13px;
+    -fx-cursor: hand;
+}
+
+.account-radio .radio {
+    -fx-background-color: #FFFFFF;
+    -fx-border-color: #94A3B8;
+    -fx-border-radius: 50%;
+}
+
+.account-radio:selected .radio {
+    -fx-border-color: #2563EB;
+}
+
+.account-radio:selected .dot {
+    -fx-background-color: #2563EB;
+}
+
+/*REGISTER BUTTON*/
+.register-button {
+    -fx-background-color: #2563EB;
+    -fx-background-radius: 7;
+    -fx-text-fill: #FFFFFF;
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
+    -fx-padding: 12 20;
+    -fx-cursor: hand;
+}
+
+.register-button:hover {
+    -fx-background-color: #1D4ED8;
+}
+
+.register-button:pressed {
+    -fx-background-color: #1E40AF;
+}
+
+/*LOGIN LINK*/
+.login-link {
+    -fx-text-fill: #2563EB;
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-border-color: transparent;
+    -fx-padding: 0;
+    -fx-underline: false;
+    -fx-cursor: hand;
+}
+
+.login-link:hover {
+    -fx-text-fill: #1E40AF;
+    -fx-underline: true;
+}
