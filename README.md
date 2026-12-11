@@ -6,7 +6,7 @@ Bài tập lớn môn **Lập trình Nâng cao (LTNC 2026)** — Ứng dụng đ
 
 ## 1. Giới thiệu hệ thống & Kiến trúc
 
-Hệ thống cho phép nhiều người dùng (`Admin`, `Seller`, `Bidder`) kết nối đồng thời tới một máy chủ trung tâm để tạo phiên đấu giá, đặt giá theo thời gian thực, nhận thông báo đẩy tức thì, tự động gia hạn chống đặt giá phút chót, đấu giá tự động và lưu trữ dữ liệu bền vững xuống đĩa.
+Hệ thống dùng TCP Socket để nhiều client kết nối tới một máy chủ trung tâm. Backend hỗ trợ đăng ký/đăng nhập bidder và seller, seller tạo phiên qua request, bidder đặt giá và đăng ký Auto-Bid, cập nhật giá/trạng thái qua push, tự gia hạn khi có bid sát giờ và lưu dữ liệu xuống file. Giao diện hiện có màn hình đăng nhập/đăng ký và danh sách phiên; một số thao tác seller và điều hướng giao diện vẫn đang hoàn thiện.
 
 ### Sơ đồ kiến trúc phân tầng (Client–Server & MVC)
 
@@ -15,8 +15,8 @@ Hệ thống cho phép nhiều người dùng (`Admin`, `Seller`, `Bidder`) kế
 |                   AUCTION-CLIENT (JavaFX - MVC)                   |
 |  [FXML Views & CSS]  <-->  [Controllers]  <-->  [Client Service]  |
 |  - Đăng nhập / Đăng ký     - Quản lý màn hình   - Gửi Request     |
-|  - Phòng đấu giá           - Platform.runLater  - Nhận Push Event |
-|  - Biểu đồ giá LineChart   - Form Auto-Bidding                    |
+|  - Danh sách phiên         - Platform.runLater  - Nhận Push Event |
+|  - FXML chi tiết phiên     - Cập nhật giá/trạng thái              |
 +---------------------------------+---------------------------------+
                                   |  TCP Socket (Port 8888)
                                   |  ObjectInputStream / ObjectOutputStream
@@ -25,10 +25,10 @@ Hệ thống cho phép nhiều người dùng (`Admin`, `Seller`, `Bidder`) kế
 |                      AUCTION-SERVER (Java 17)                     |
 |  [Network Layer]      AuctionServer  -->  ClientHandler (Thread)  |
 |                                               |                   |
-|  [Business Layer]     AuctionManager (ReentrantLock + Scheduler)  |
+|  [Business Layer]     AuctionManager (locks + Scheduler)          |
 |                       + AutoBidEngine (PriorityQueue)             |
-|                       + Anti-sniping (Gia hạn endTime tự động)    |
-|                       + AuctionObserver (Broadcast Push Events)   |
+|                       + Anti-sniping (gia hạn endTime tự động)    |
+|                       + Observer (bid/status push events)         |
 |                                               |                   |
 |  [Persistence Layer]  StorageManager (Binary Serialization)       |
 |                       + Atomic Write (.tmp -> .dat)               |
@@ -69,12 +69,28 @@ Auction-System-LTNC/
 | **MVC (Model – View – Controller)** | `auction-client` (FXML, Controller, Service) | Tách biệt giao diện hiển thị, luồng xử lý sự kiện người dùng và giao tiếp mạng. |
 | **Singleton** | `AuctionManager` | Quản lý tập trung duy nhất danh sách người dùng và phiên đấu giá trên Server. |
 | **Factory Method** | `ddc.server.factory` | Đóng gói quá trình khởi tạo các loại đối tượng `User` và `Item` đa hình. |
-| **Observer Pattern** | `ddc.server.observer`, `AuctionServer.broadcast()` | Đẩy sự kiện `PUSH_BID_UPDATE`, `PUSH_AUCTION_CLOSED` theo thời gian thực tới mọi Client đang kết nối. |
+| **Observer Pattern** | `ddc.server.observer`, `ClientHandler` | Đẩy sự kiện `PUSH_BID_UPDATE`, `PUSH_AUCTION_STATUS` và `PUSH_AUCTION_CLOSED` tới các Client đang kết nối. |
 | **DAO / Atomic Persistence** | `StorageManager` | Ghi file nguyên tử qua tệp tạm `.tmp`, sao lưu dự phòng `.bak`, tự phục hồi khi hỏng dữ liệu và lưu êm ái qua Shutdown Hook. |
-| **Concurrency Control** | `ReentrantLock`, `ScheduledExecutorService` | Chống race condition khi nhiều Bidder cùng đặt giá và tự động đóng phiên khi hết giờ. |
+| **Concurrency Control** | Khóa trong `Auction`/`AuctionManager`, `ScheduledExecutorService` | Đồng bộ lượt đặt giá và thanh toán; kiểm tra trạng thái phiên theo lịch mỗi giây. |
 | **Anti-sniping Algorithm** *(Nâng cao)* | `Auction`, `AuctionManager` | Tự động gia hạn thời gian kết thúc phiên (+60 giây) nếu có lượt đặt giá hợp lệ trong 30 giây cuối. |
 | **Auto-Bidding Engine** *(Nâng cao)* | `AutoBidConfig`, `AutoBidEngine` | Sử dụng `PriorityQueue` (ưu tiên `maxBid` cao nhất, cùng mức ưu tiên đăng ký sớm hơn) để tự động nâng giá theo bước giá cấu hình. |
-| **Realtime LineChart & UX Polish** *(Nâng cao)* | `auction-client` (FXML, CSS, Controller) | Cập nhật biểu đồ biến động giá trực tiếp theo thời gian thực qua `Platform.runLater()` và chuẩn hóa màu sắc trạng thái phiên. |
+| **Socket push** | `Response.Type`, `ClientHandler`, `SocketClient` | Đẩy cập nhật bid, trạng thái `RUNNING` và kết quả đóng/thanh toán tới client đang kết nối. |
+
+### Luồng nghiệp vụ và quy tắc thời gian
+
+- Tài khoản mới đăng ký với vai trò bidder hoặc seller được cấp ví nội bộ **100.000.000 VNĐ**. Tài khoản mẫu cũ có thể có số dư khác mức này.
+- Khi seller tạo phiên, server dùng seller đã đăng nhập, kiểm tra giờ bắt đầu chưa qua và giờ kết thúc sau giờ bắt đầu. Server tạo một phiên mới ở trạng thái `OPEN`, giá hiện tại bằng giá khởi điểm và lịch sử bid rỗng; trạng thái/lịch sử do client gửi không được giữ lại.
+- `startTime` và `endTime` là Unix epoch milliseconds. Client cần chuyển ngày/giờ người dùng chọn sang milliseconds trước khi tạo đối tượng phiên.
+- Bid chỉ được nhận khi phiên `RUNNING` và thời điểm server hiện tại nằm trong khoảng `[startTime, endTime)`. Vì vậy, bid đến sau `endTime` bị từ chối ngay cả khi scheduler chưa kịp cập nhật trạng thái.
+- Scheduler kiểm tra phiên mỗi giây. Phiên có bid chuyển qua `FINISHED`, server chuyển tiền từ bidder thắng sang seller rồi lưu trạng thái `PAID`; phiên hết giờ không có bid chuyển sang `CANCELED`.
+- Ví là số dư mô phỏng trong ứng dụng, không kết nối cổng thanh toán thật. Dữ liệu được lưu bằng Java serialization trong `data/users.dat` và `data/auctions.dat`, có backup `.bak`; dự án hiện không dùng SQL.
+
+### Tình trạng giao diện
+
+- Có màn hình đăng nhập/đăng ký và danh sách phiên. Nút đăng xuất hiện mới ngắt kết nối và hiển thị thông báo, chưa quay lại màn hình đăng nhập.
+- Backend và `AuctionClientService` có request tạo phiên, nhưng giao diện chưa có form để seller nhập sản phẩm, giá khởi điểm và thời gian.
+- File FXML chi tiết phiên đã có; cần bảo đảm controller nạp đúng resource tại `client/views/auction/auction-detail-view.fxml`.
+- Auto-Bid có logic backend và hàm service; giao diện chưa có điều khiển để bidder đăng ký mức Auto-Bid.
 
 ---
 
@@ -88,7 +104,7 @@ Auction-System-LTNC/
 ### Bước 1: Clone mã nguồn và biên dịch toàn bộ dự án
 
 ```bash
-git clone [https://github.com/25020790-cloud/Auction-System-LTNC.git](https://github.com/25020790-cloud/Auction-System-LTNC.git)
+git clone https://github.com/25020790-cloud/Auction-System-LTNC.git
 cd Auction-System-LTNC
 mvn clean install -DskipTests
 ```
@@ -121,7 +137,7 @@ mvn clean verify checkstyle:check
 ```
 
 * **Báo cáo độ phủ JaCoCo** được sinh tự động tại: `auction-server/target/site/jacoco/index.html`.
-* **Kết quả kiểm thử CI mới nhất (nhánh `dev`):** `BUILD SUCCESS` trên 3/3 module, **0 Checkstyle violations**, độ phủ JaCoCo đạt **83% Instruction Coverage** và **65% Branch Coverage** (vượt ngưỡng yêu cầu $\ge 60\%$).
+* Maven verify chạy unit/integration tests, kiểm tra Checkstyle và ngưỡng coverage JaCoCo được cấu hình trong `pom.xml`.
 
 ---
 
@@ -134,9 +150,11 @@ Khi khởi chạy `AuctionServer` lần đầu, `StorageManager` tự động t�
 | Vai trò | Tên đăng nhập (`username`) | Mật khẩu (`password`) | Email | Số dư / Quyền hạn |
 | :--- | :--- | :--- | :--- | :--- |
 | **Admin** | `admin` | `admin123` | `admin@ddc.vn` | `SUPER_ADMIN` |
-| **Seller** | `seller1` | `123456` | `seller1@ddc.vn` | Người bán mẫu |
-| **Bidder 1** | `bidder1` | `123456` | `bidder1@ddc.vn` | `50,000,000 VNĐ` |
-| **Bidder 2** | `bidder2` | `123456` | `bidder2@ddc.vn` | `80,000,000 VNĐ` |
+| **Seller** | `seller1` | `123456` | `seller1@ddc.vn` | `100,000,000 VNĐ` khi tạo dữ liệu mẫu mới |
+| **Bidder 1** | `bidder1` | `123456` | `bidder1@ddc.vn` | `50,000,000 VNĐ` trong dữ liệu mẫu mới |
+| **Bidder 2** | `bidder2` | `123456` | `bidder2@ddc.vn` | `80,000,000 VNĐ` trong dữ liệu mẫu mới |
+
+Tài khoản mẫu chỉ được tạo khi các file dữ liệu chưa tồn tại. Nếu đã có `users.dat`/`auctions.dat`, số dư và trạng thái được giữ theo dữ liệu đã lưu.
 
 ### Phiên đấu giá mẫu khởi tạo sẵn (trạng thái `RUNNING`)
 
@@ -150,11 +168,11 @@ Khi khởi chạy `AuctionServer` lần đầu, `StorageManager` tự động t�
 
 ## 4. Kịch bản Demo trực tiếp (1 Server + 3 Client)
 
-1. Khởi chạy 1 `AuctionServer` và 3 cửa sổ Client đăng nhập bằng `seller1`, `bidder1`, `bidder2`.
-2. **Đấu giá thời gian thực:** `bidder1` và `bidder2` lần lượt đặt giá trên `AUC-01`; quan sát mức giá, lịch sử bid và **biểu đồ biến động giá (LineChart)** cập nhật tức thì trên cả 3 cửa sổ.
-3. **Auto-Bidding:** `bidder1` và `bidder2` cài đặt `maxBid` và `increment`; hệ thống tự động cạnh tranh giá theo thứ tự ưu tiên mà không vượt trần `maxBid`.
-4. **Anti-sniping:** Đặt giá khi phiên còn dưới 30 giây cuối; quan sát đồng hồ đếm ngược tự động gia hạn thêm 60 giây trên mọi Client.
-5. **Chịu lỗi & Bền vững dữ liệu:** Tắt ngang 1 cửa sổ Bidder (Server vẫn chạy ổn định), sau đó dừng `AuctionServer` để kích hoạt Shutdown Hook và bật lại để xác nhận toàn bộ dữ liệu được khôi phục nguyên vẹn từ `.dat`/`.bak`.
+1. Khởi chạy một `AuctionServer`, sau đó đăng nhập các client bằng `seller1`, `bidder1` và `bidder2`.
+2. Cho bidder đặt các mức giá tăng dần trên một phiên `RUNNING`; các client nhận push giá. Server từ chối giá không cao hơn giá hiện tại, vượt số dư khả dụng hoặc gửi sau giờ kết thúc.
+3. Để kiểm tra Anti-sniping, đặt giá hợp lệ trong 30 giây cuối; server gia hạn thời gian phiên thêm 60 giây và phát push phiên đã cập nhật.
+4. Với giao diện hiện tại, dùng tài khoản seller để kiểm tra đăng nhập/danh sách. Tạo phiên mới và cấu hình Auto-Bid cần gọi backend qua service hoặc test; form seller và điều khiển Auto-Bid chưa có trên UI.
+5. Dừng `AuctionServer` để kích hoạt Shutdown Hook rồi khởi động lại; xác nhận dữ liệu đã lưu trong `.dat` được nạp lại.
 
 ---
 
@@ -166,4 +184,4 @@ Khi khởi chạy `AuctionServer` lần đầu, `StorageManager` tự động t�
 | 2 | **Nguyễn Duy Thành** | **Backend 2** *(Nghiệp vụ lõi & Anti-sniping)* | Xây dựng mô hình nghiệp vụ `Auction`, `AuctionManager`, `AuctionScheduler`, đồng bộ hóa đa luồng bằng `ReentrantLock`, xử lý vòng đời phiên đấu giá và triển khai tính năng nâng cao **Anti-sniping Algorithm**. |
 | 3 | **Tân Nguyễn** | **Backend 3** *(Mạng Socket & Auto-Bidding)* | Thiết kế kiến trúc mạng TCP (`AuctionServer`, `ClientHandler`, giao thức `Request`/`Response`), cơ chế `AuctionObserver` broadcast thời gian thực, xử lý sự cố mạng và triển khai tính năng nâng cao **Auto-Bidding (`AutoBidEngine`)**. |
 | 4 | **Đan Dương** | **Database / Persistence** | Thiết kế `StorageManager` lưu trữ nhị phân bằng Atomic Write (`.tmp` $\to$ `.dat`), dữ liệu mẫu mặc định, sao lưu/phục hồi tự động từ `.bak`, Shutdown Hook và đảm bảo tương thích `Serializable` cho các mô hình mới. |
-| 5 | **Trần Khánh Văn** | **Frontend** *(JavaFX MVC & Realtime Chart)* | Xây dựng toàn bộ giao diện JavaFX (`FXML`, `Controller`, `Client Service`), hoàn thiện trải nghiệm UX/CSS và triển khai tính năng nâng cao **Realtime LineChart** cùng giao diện điều khiển Auto-Bidding & đồng hồ đếm ngược. |
+| 5 | **Trần Khánh Văn** | **Frontend** *(JavaFX MVC)* | Xây dựng các màn hình JavaFX (`FXML`, `Controller`, `Client Service`) cho đăng nhập/đăng ký và danh sách phiên; đang hoàn thiện giao diện tạo phiên cho seller, đăng xuất và các thao tác đấu giá còn thiếu. |
