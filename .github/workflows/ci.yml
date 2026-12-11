@@ -1,4 +1,4 @@
-name: Java CI/CD with Maven, Checkstyle & JaCoCo
+name: Java CI with Maven, Checkstyle & JaCoCo
 
 on:
   push:
@@ -23,18 +23,3 @@ jobs:
 
       - name: Run Unit Tests, JaCoCo Coverage and Checkstyle
         run: mvn clean verify checkstyle:check
-
-      - name: Prepare downloadable build package
-        run: |
-          mkdir -p dist/auction-system
-          cp auction-server/target/auction-server-1.0-SNAPSHOT.jar dist/auction-system/
-          cp auction-client/target/auction-client-1.0-SNAPSHOT.jar dist/auction-system/
-          cp README.md dist/auction-system/
-
-      - name: Upload build artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: auction-system-${{ github.sha }}
-          path: dist/auction-system/
-          if-no-files-found: error
-          retention-days: 30
