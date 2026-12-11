@@ -11,6 +11,8 @@ public class Request implements Serializable {
         REGISTER,
         GET_ALL_AUCTIONS,
         CREATE_AUCTION,
+        UPDATE_AUCTION,
+        DELETE_AUCTION,
         PLACE_BID,
         REGISTER_AUTO_BID
     }

@@ -9,6 +9,7 @@ import ddc.server.model.item.Item;
 import ddc.server.model.item.Art;
 import ddc.server.model.item.Electronics;
 import ddc.server.model.item.Vehicle;
+import ddc.server.model.AuctionStatus;
 import ddc.server.network.UserView;
 import ddc.server.network.Response;
 
@@ -22,6 +23,7 @@ import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -59,6 +61,8 @@ public class SellerProductController {
     @FXML private TextField endTimeField;
 
     // Các thành phần khác
+    @FXML private Label formTitleLabel;
+    @FXML private Label formSubtitleLabel;
     @FXML private Label categoryHintLabel;
     @FXML private Label messageLabel;
     @FXML private Button createButton;
@@ -66,6 +70,7 @@ public class SellerProductController {
     // Phiên đăng nhập
     private AuctionClientService auctionClientService;
     private UserView authenticatedUser;
+    private Auction auctionBeingEdited;
 
     private final DateTimeFormatter timeFormatter =
             DateTimeFormatter.ofPattern("HH:mm");
@@ -94,6 +99,57 @@ public class SellerProductController {
     public void setSession(AuctionClientService service, UserView user) {
         this.auctionClientService = service;
         this.authenticatedUser = user;
+    }
+
+    public void setAuctionToEdit(Auction auction) {
+        if (auction == null || auction.getItem() == null) {
+            throw new IllegalArgumentException("Phiên đấu giá cần sửa không hợp lệ.");
+        }
+        if (auction.getStatus() != AuctionStatus.OPEN || !auction.getBidHistory().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Chỉ sửa được phiên OPEN chưa có lượt đặt giá.");
+        }
+
+        auctionBeingEdited = auction;
+        formTitleLabel.setText("CHỈNH SỬA PHIÊN ĐẤU GIÁ");
+        formSubtitleLabel.setText("Cập nhật thông tin sản phẩm và thời gian phiên đấu giá");
+        createButton.setText("LƯU THAY ĐỔI");
+
+        Item item = auction.getItem();
+        itemNameField.setText(item.getName());
+        descriptionArea.setText(item.getDescription());
+        startingPriceField.setText(String.valueOf(item.getStartingPrice()));
+
+        if (item instanceof Art) {
+            Art art = (Art) item;
+            categoryComboBox.setValue("Nghệ thuật");
+            artistField.setText(art.getArtist());
+            yearCreatedField.setText(String.valueOf(art.getYearCreated()));
+        } else if (item instanceof Electronics) {
+            Electronics electronics = (Electronics) item;
+            categoryComboBox.setValue("Thiết bị điện tử");
+            brandField.setText(electronics.getBrand());
+            warrantyMonthsField.setText(String.valueOf(electronics.getWarrantyMonths()));
+        } else if (item instanceof Vehicle) {
+            Vehicle vehicle = (Vehicle) item;
+            categoryComboBox.setValue("Phương tiện");
+            vinField.setText(vehicle.getVin());
+            mileageField.setText(String.valueOf(vehicle.getMileage()));
+        } else {
+            throw new IllegalArgumentException("Loại sản phẩm này chưa được hỗ trợ chỉnh sửa.");
+        }
+        updateCategoryFields();
+
+        LocalDateTime startDateTime = LocalDateTime.ofInstant(
+                Instant.ofEpochMilli(auction.getStartTime()),
+                java.time.ZoneId.systemDefault());
+        LocalDateTime endDateTime = LocalDateTime.ofInstant(
+                Instant.ofEpochMilli(auction.getEndTime()),
+                java.time.ZoneId.systemDefault());
+        startDatePicker.setValue(startDateTime.toLocalDate());
+        startTimeField.setText(startDateTime.format(timeFormatter));
+        endDatePicker.setValue(endDateTime.toLocalDate());
+        endTimeField.setText(endDateTime.format(timeFormatter));
     }
 
     // Hiển thị trường nhập liệu theo danh mục
@@ -203,7 +259,10 @@ public class SellerProductController {
             }
 
             // Tạo đối tượng sản phẩm
-            Item item = createItem(category, name, description, startingPrice);
+            String itemId = auctionBeingEdited == null
+                    ? UUID.randomUUID().toString()
+                    : auctionBeingEdited.getItem().getItemId();
+            Item item = createItem(category, name, description, startingPrice, itemId);
 
             // Lấy thời gian bắt đầu và kết thúc
             LocalDateTime startDateTime = getDateTime(startDatePicker, startTimeField);
@@ -233,7 +292,10 @@ public class SellerProductController {
                     .toEpochMilli();
 
             // Tạo phiên đấu giá
-            String auctionId = UUID.randomUUID().toString();
+            boolean editingAuction = auctionBeingEdited != null;
+            String auctionId = editingAuction
+                    ? auctionBeingEdited.getAuctionId()
+                    : UUID.randomUUID().toString();
 
             Auction auction = new Auction(
                     auctionId,
@@ -250,8 +312,9 @@ public class SellerProductController {
             new Thread(() -> {
 
                 try {
-                    Response response =
-                            auctionClientService.createAuction(auction);
+                    Response response = editingAuction
+                            ? auctionClientService.updateAuction(auction)
+                            : auctionClientService.createAuction(auction);
 
                     Platform.runLater(() -> {
 
@@ -263,9 +326,13 @@ public class SellerProductController {
                                     Alert.AlertType.INFORMATION
                             );
                             alert.setTitle("Thành công");
-                            alert.setHeaderText("Tạo phiên đấu giá thành công");
+                            alert.setHeaderText(editingAuction
+                                    ? "Cập nhật phiên đấu giá thành công"
+                                    : "Tạo phiên đấu giá thành công");
                             alert.setContentText(
-                                    "Phiên đấu giá đã được lưu trên Server."
+                                    editingAuction
+                                            ? "Thông tin phiên đấu giá đã được cập nhật trên Server."
+                                            : "Phiên đấu giá đã được lưu trên Server."
                             );
                             alert.showAndWait();
 
@@ -277,7 +344,9 @@ public class SellerProductController {
                                     Alert.AlertType.ERROR
                             );
                             alert.setTitle("Lỗi");
-                            alert.setHeaderText("Không thể tạo phiên đấu giá");
+                            alert.setHeaderText(editingAuction
+                                    ? "Không thể cập nhật phiên đấu giá"
+                                    : "Không thể tạo phiên đấu giá");
                             alert.setContentText(
                                     response == null
                                             ? "Server không phản hồi."
@@ -321,10 +390,9 @@ public class SellerProductController {
             String category,
             String name,
             String description,
-            double startingPrice
+            double startingPrice,
+            String itemId
     ) {
-
-        String itemId = UUID.randomUUID().toString();
 
         switch (category) {
 

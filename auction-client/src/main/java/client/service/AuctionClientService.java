@@ -87,6 +87,24 @@ public class AuctionClientService {
         return socketClientService.sendRequest(request);
     }
 
+    // Cập nhật phiên đấu giá đang OPEN và chưa có lượt đặt giá.
+    public Response updateAuction(Auction auction)
+            throws IOException, ClassNotFoundException {
+
+        Request request = new Request(Request.Action.UPDATE_AUCTION, auction);
+
+        return socketClientService.sendRequest(request);
+    }
+
+    // Xóa phiên đấu giá đang OPEN và chưa có lượt đặt giá.
+    public Response deleteAuction(String auctionId)
+            throws IOException, ClassNotFoundException {
+
+        Request request = new Request(Request.Action.DELETE_AUCTION, auctionId);
+
+        return socketClientService.sendRequest(request);
+    }
+
     // Đặt giá đấu
     public Response placeBid(String auctionId, double amount)
             throws IOException, ClassNotFoundException {

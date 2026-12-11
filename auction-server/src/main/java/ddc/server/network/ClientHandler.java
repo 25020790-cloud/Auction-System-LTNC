@@ -117,11 +117,23 @@ public class ClientHandler implements Runnable, AuctionObserver {
         } else if (auction.getStatus() == AuctionStatus.RUNNING) {
             sendResponse(new Response(true, "Auction started", auction,
                     Response.Type.PUSH_AUCTION_STATUS));
+        } else if (auction.getStatus() == AuctionStatus.OPEN) {
+            sendResponse(new Response(true, "Auction updated", auction,
+                    Response.Type.PUSH_AUCTION_UPDATED));
         } else if (auction.getStatus() == AuctionStatus.FINISHED
                 || auction.getStatus() == AuctionStatus.CANCELED
                 || auction.getStatus() == AuctionStatus.PAID) {
             sendResponse(new Response(true, "Auction closed", auction, Response.Type.PUSH_AUCTION_CLOSED));
         }
+    }
+
+    @Override
+    public void onAuctionDeleted(Auction auction) {
+        if (output == null || auction == null || processingRequest.get()) {
+            return;
+        }
+        sendResponse(new Response(true, "Auction deleted", auction,
+                Response.Type.PUSH_AUCTION_DELETED));
     }
 
     private Response handleRequest(Request request) {
@@ -139,6 +151,10 @@ public class ClientHandler implements Runnable, AuctionObserver {
                     return new Response(true, "Auction list loaded", auctionManager.getAllAuctions());
                 case CREATE_AUCTION:
                     return createAuction(request.getPayload());
+                case UPDATE_AUCTION:
+                    return updateAuction(request.getPayload());
+                case DELETE_AUCTION:
+                    return deleteAuction(request.getPayload());
                 case PLACE_BID:
                     return placeBid(request.getPayload());
                 case REGISTER_AUTO_BID:
@@ -203,6 +219,66 @@ public class ClientHandler implements Runnable, AuctionObserver {
                 submittedAuction.getEndTime());
         auctionManager.addAuction(auction);
         return new Response(true, "Auction created", auction.getAuctionId());
+    }
+
+    private Response updateAuction(Object payload) throws AuthenticationException {
+        User user = requireAuthenticatedUser();
+        if (!(user instanceof Seller)) {
+            throw new AuthenticationException("Only a seller can update an auction");
+        }
+
+        Auction submittedAuction = requirePayload(payload, Auction.class);
+        Auction currentAuction = auctionManager.getAuctionById(submittedAuction.getAuctionId());
+        if (currentAuction == null) {
+            return failure("Không tìm thấy phiên đấu giá.");
+        }
+        requireAuctionOwner(currentAuction, user);
+
+        try {
+            Auction updatedAuction = new Auction(
+                    currentAuction.getAuctionId(),
+                    submittedAuction.getItem(),
+                    (Seller) currentAuction.getSeller(),
+                    submittedAuction.getStartTime(),
+                    submittedAuction.getEndTime());
+            if (!auctionManager.updateAuction(updatedAuction)) {
+                return failure("Không thể cập nhật phiên đấu giá.");
+            }
+            return new Response(true, "Auction updated",
+                    auctionManager.getAuctionById(updatedAuction.getAuctionId()));
+        } catch (IllegalArgumentException | IllegalStateException exception) {
+            return failure(exception.getMessage());
+        }
+    }
+
+    private Response deleteAuction(Object payload) throws AuthenticationException {
+        User user = requireAuthenticatedUser();
+        if (!(user instanceof Seller)) {
+            throw new AuthenticationException("Only a seller can delete an auction");
+        }
+
+        String auctionId = requirePayload(payload, String.class);
+        Auction auction = auctionManager.getAuctionById(auctionId);
+        if (auction == null) {
+            return failure("Không tìm thấy phiên đấu giá.");
+        }
+        requireAuctionOwner(auction, user);
+
+        try {
+            if (!auctionManager.deleteAuction(auctionId)) {
+                return failure("Không thể xóa phiên đấu giá.");
+            }
+            return new Response(true, "Auction deleted", auctionId);
+        } catch (IllegalStateException exception) {
+            return failure(exception.getMessage());
+        }
+    }
+
+    private void requireAuctionOwner(Auction auction, User user) throws AuthenticationException {
+        if (auction.getSeller() == null
+                || !Objects.equals(auction.getSeller().getUserId(), user.getUserId())) {
+            throw new AuthenticationException("Bạn chỉ được quản lý phiên đấu giá của mình.");
+        }
     }
 
     private Response placeBid(Object payload)

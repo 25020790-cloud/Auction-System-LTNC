@@ -20,10 +20,12 @@
               styleClass="page-header">
 
             <VBox spacing="5">
-                <Label text="TẠO PHIÊN ĐẤU GIÁ"
+                <Label fx:id="formTitleLabel"
+                       text="TẠO PHIÊN ĐẤU GIÁ"
                        styleClass="page-title"/>
 
-                <Label text="Đăng sản phẩm và thiết lập phiên đấu giá mới"
+                <Label fx:id="formSubtitleLabel"
+                       text="Đăng sản phẩm và thiết lập phiên đấu giá mới"
                        styleClass="page-subtitle"/>
             </VBox>
 

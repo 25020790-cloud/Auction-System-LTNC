@@ -251,6 +251,43 @@
     -fx-background-color: #344054;
 }
 
+.seller-auction-actions {
+    -fx-alignment: CENTER;
+}
+
+.edit-auction-button,
+.delete-auction-button {
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+    -fx-background-radius: 7;
+    -fx-padding: 9 10;
+    -fx-cursor: hand;
+}
+
+.edit-auction-button {
+    -fx-background-color: #EEF4FF;
+    -fx-text-fill: #175CD3;
+}
+
+.edit-auction-button:hover {
+    -fx-background-color: #D1E0FF;
+}
+
+.delete-auction-button {
+    -fx-background-color: #FEF3F2;
+    -fx-text-fill: #B42318;
+}
+
+.delete-auction-button:hover {
+    -fx-background-color: #FEE4E2;
+}
+
+.edit-auction-button:disabled,
+.delete-auction-button:disabled {
+    -fx-opacity: 0.55;
+    -fx-cursor: default;
+}
+
 /*EMPTY STATE*/
 
 .empty-label {

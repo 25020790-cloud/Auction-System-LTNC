@@ -18,4 +18,12 @@ public class Electronics extends Item{
     public String getType(){
         return "ELECTRONICS";
     }
+
+    public String getBrand() {
+        return brand;
+    }
+
+    public int getWarrantyMonths() {
+        return warrantyMonths;
+    }
 }

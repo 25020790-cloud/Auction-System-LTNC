@@ -13,6 +13,7 @@ import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.scene.control.*;
 import javafx.scene.layout.FlowPane;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
@@ -148,6 +149,15 @@ public class AuctionListController {
         }
 
         Auction pushedAuction = (Auction) response.getData();
+        if (response.getType() == Response.Type.PUSH_AUCTION_DELETED) {
+            Platform.runLater(() -> {
+                auctionList.removeIf(auction -> auction.getAuctionId()
+                        .equals(pushedAuction.getAuctionId()));
+                updateStatistics();
+                applyFilters();
+            });
+            return;
+        }
         Platform.runLater(() -> updateAuction(pushedAuction));
     }
 
@@ -400,7 +410,124 @@ public class AuctionListController {
                 detailButton
         );
 
+        if (isOwnedByCurrentSeller(auction)) {
+            Button editButton = new Button("Sửa phiên");
+            editButton.getStyleClass().add("edit-auction-button");
+            editButton.setMaxWidth(Double.MAX_VALUE);
+            editButton.setDisable(!canManageAuction(auction));
+            Tooltip.install(editButton, new Tooltip(
+                    "Chỉ sửa được phiên OPEN chưa có lượt đặt giá."));
+            editButton.setOnAction(event -> openEditAuction(auction));
+
+            Button deleteButton = new Button("Xóa phiên");
+            deleteButton.getStyleClass().add("delete-auction-button");
+            deleteButton.setMaxWidth(Double.MAX_VALUE);
+            deleteButton.setDisable(!canManageAuction(auction));
+            Tooltip.install(deleteButton, new Tooltip(
+                    "Chỉ xóa được phiên OPEN chưa có lượt đặt giá."));
+            deleteButton.setOnAction(event -> confirmDeleteAuction(auction, deleteButton));
+
+            HBox sellerActions = new HBox(8, editButton, deleteButton);
+            sellerActions.getStyleClass().add("seller-auction-actions");
+            HBox.setHgrow(editButton, javafx.scene.layout.Priority.ALWAYS);
+            HBox.setHgrow(deleteButton, javafx.scene.layout.Priority.ALWAYS);
+            card.getChildren().add(sellerActions);
+        }
+
         return card;
+    }
+
+    private boolean isOwnedByCurrentSeller(Auction auction) {
+        return authenticatedUser != null
+                && "Seller".equals(authenticatedUser.getRole())
+                && auction.getSeller() != null
+                && authenticatedUser.getUserId().equals(auction.getSeller().getUserId());
+    }
+
+    private boolean canManageAuction(Auction auction) {
+        return auction.getStatus() == AuctionStatus.OPEN
+                && auction.getBidHistory().isEmpty();
+    }
+
+    private void openEditAuction(Auction auction) {
+        if (!isOwnedByCurrentSeller(auction) || !canManageAuction(auction)) {
+            return;
+        }
+
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource(
+                    "/client/views/seller/seller-product-view.fxml"));
+            Parent root = loader.load();
+            SellerProductController controller = loader.getController();
+            controller.setSession(auctionClientService, authenticatedUser);
+            controller.setAuctionToEdit(auction);
+            auctionClientService.removePushListener(pushListener);
+
+            Stage stage = (Stage) auctionCards.getScene().getWindow();
+            stage.setScene(new Scene(root));
+            stage.setTitle("Auction - Chỉnh sửa phiên đấu giá");
+        } catch (IOException exception) {
+            showAuctionManagementError("Không thể mở form sửa phiên đấu giá",
+                    exception.getMessage());
+        }
+    }
+
+    private void confirmDeleteAuction(Auction auction, Button deleteButton) {
+        if (!isOwnedByCurrentSeller(auction) || !canManageAuction(auction)) {
+            return;
+        }
+
+        Alert confirmation = new Alert(Alert.AlertType.CONFIRMATION);
+        confirmation.setTitle("Xóa phiên đấu giá");
+        confirmation.setHeaderText("Bạn có chắc muốn xóa phiên này?");
+        confirmation.setContentText("Chỉ phiên OPEN chưa có lượt đặt giá mới được xóa.");
+        if (confirmation.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) {
+            return;
+        }
+
+        deleteButton.setDisable(true);
+        Thread deleteThread = new Thread(() -> {
+            try {
+                Response response = auctionClientService.deleteAuction(auction.getAuctionId());
+                Platform.runLater(() -> {
+                    deleteButton.setDisable(false);
+                    if (response != null && response.isSuccess()) {
+                        auctionList.removeIf(current -> current.getAuctionId()
+                                .equals(auction.getAuctionId()));
+                        updateStatistics();
+                        applyFilters();
+                        showAuctionManagementMessage("Đã xóa phiên đấu giá.");
+                    } else {
+                        showAuctionManagementError("Không thể xóa phiên đấu giá",
+                                response == null ? "Server không phản hồi." : response.getMessage());
+                    }
+                });
+            } catch (IOException | ClassNotFoundException exception) {
+                Platform.runLater(() -> {
+                    deleteButton.setDisable(false);
+                    showAuctionManagementError("Lỗi kết nối khi xóa phiên đấu giá",
+                            exception.getMessage());
+                });
+            }
+        }, "Delete-Auction-Thread");
+        deleteThread.setDaemon(true);
+        deleteThread.start();
+    }
+
+    private void showAuctionManagementMessage(String message) {
+        Alert alert = new Alert(Alert.AlertType.INFORMATION);
+        alert.setTitle("Thành công");
+        alert.setHeaderText(null);
+        alert.setContentText(message);
+        alert.showAndWait();
+    }
+
+    private void showAuctionManagementError(String title, String message) {
+        Alert alert = new Alert(Alert.AlertType.ERROR);
+        alert.setTitle(title);
+        alert.setHeaderText(null);
+        alert.setContentText(message);
+        alert.showAndWait();
     }
 
     //Thông tin phiên

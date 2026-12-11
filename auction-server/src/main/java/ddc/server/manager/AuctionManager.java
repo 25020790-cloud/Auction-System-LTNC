@@ -154,48 +154,91 @@ public class AuctionManager {
      * Updates an auction before it starts and before any bid has been accepted.
      * The auction ID remains the identity of the stored record.
      */
-    public synchronized boolean updateAuction(Auction updatedAuction) {
+    public boolean updateAuction(Auction updatedAuction) {
         if (updatedAuction == null || isBlank(updatedAuction.getAuctionId())) {
             throw new IllegalArgumentException("Auction and auctionId cannot be null");
         }
 
-        Auction currentAuction = auctions.get(updatedAuction.getAuctionId());
-        if (currentAuction == null) {
-            return false;
-        }
-        ensureAuctionEditable(currentAuction);
-        if (updatedAuction.getStatus() != AuctionStatus.OPEN) {
-            throw new IllegalArgumentException("Updated auction must remain OPEN");
-        }
+        String auctionId = updatedAuction.getAuctionId();
+        synchronized (operationLock(auctionId)) {
+            Auction currentAuction = auctions.get(auctionId);
+            if (currentAuction == null) {
+                return false;
+            }
+            ensureAuctionEditable(currentAuction);
+            if (updatedAuction.getStatus() != AuctionStatus.OPEN) {
+                throw new IllegalArgumentException("Updated auction must remain OPEN");
+            }
+            if (!sameUser(currentAuction.getSeller(), updatedAuction.getSeller())) {
+                throw new IllegalArgumentException("Auction seller cannot be changed");
+            }
+            if (updatedAuction.getItem() == null
+                    || !Double.isFinite(updatedAuction.getItem().getStartingPrice())
+                    || updatedAuction.getItem().getStartingPrice() <= 0) {
+                throw new IllegalArgumentException("Starting price must be positive");
+            }
+            if (updatedAuction.getStartTime() <= System.currentTimeMillis()) {
+                throw new IllegalStateException("Auction start time must be in the future");
+            }
+            if (updatedAuction.getEndTime() <= updatedAuction.getStartTime()) {
+                throw new IllegalArgumentException("Auction end time must be after start time");
+            }
 
-        auctions.put(updatedAuction.getAuctionId(), updatedAuction);
-        for (AuctionObserver observer : observers) {
-            updatedAuction.attach(observer);
+            for (AutoBidConfig config : currentAuction.getAutoBidConfigs()) {
+                updatedAuction.registerAutoBid(config);
+            }
+            for (AuctionObserver observer : observers) {
+                currentAuction.detach(observer);
+                updatedAuction.attach(observer);
+            }
+            auctions.put(auctionId, updatedAuction);
+            try {
+                persistState();
+            } catch (RuntimeException exception) {
+                auctions.put(auctionId, currentAuction);
+                for (AuctionObserver observer : observers) {
+                    updatedAuction.detach(observer);
+                    currentAuction.attach(observer);
+                }
+                throw exception;
+            }
+            updatedAuction.notifyObservers(updatedAuction, null);
+            return true;
         }
-        persistState();
-        return true;
     }
 
     /** Deletes an auction before it strts and before any bid has been accepted. */
-    public synchronized boolean deleteAuction(String auctionId) {
+    public boolean deleteAuction(String auctionId) {
         if (isBlank(auctionId)) {
             return false;
         }
 
-        Auction auction = auctions.get(auctionId);
-        if (auction == null) {
-            return false;
-        }
-        ensureAuctionEditable(auction);
-        Auction removed = auctions.remove(auctionId);
-        if (removed != null) {
-            for (AuctionObserver observer : observers) {
-                removed.detach(observer);
+        synchronized (operationLock(auctionId)) {
+            Auction auction = auctions.get(auctionId);
+            if (auction == null) {
+                return false;
             }
-            persistState();
+            ensureAuctionEditable(auction);
+            if (!auctions.remove(auctionId, auction)) {
+                return false;
+            }
+            for (AuctionObserver observer : observers) {
+                auction.detach(observer);
+            }
+            try {
+                persistState();
+            } catch (RuntimeException exception) {
+                auctions.put(auctionId, auction);
+                for (AuctionObserver observer : observers) {
+                    auction.attach(observer);
+                }
+                throw exception;
+            }
+            for (AuctionObserver observer : observers) {
+                observer.onAuctionDeleted(auction);
+            }
             return true;
         }
-        return false;
     }
 
     public boolean deleteAuction(int auctionId) {
@@ -255,6 +298,9 @@ public class AuctionManager {
         }
 
         synchronized (operationLock(auctionId)) {
+            if (auctions.get(auctionId) != auction) {
+                throw new AuctionClosedException("Phiên đấu giá không còn khả dụng.");
+            }
             synchronized (walletLock) {
                 if (bid == null || bid.getBidder() == null) {
                     throw new InvalidBidException("Bid hoặc người đấu giá không hợp lệ.");
@@ -294,6 +340,9 @@ public class AuctionManager {
         bidder = canonicalBidder(bidder);
 
         synchronized (operationLock(auctionId)) {
+            if (auctions.get(auctionId) != auction) {
+                throw new AuctionClosedException("Phiên đấu giá không còn khả dụng.");
+            }
             synchronized (walletLock) {
                 AuctionStatus status = auction.getStatus();
                 if (status != AuctionStatus.OPEN && status != AuctionStatus.RUNNING) {

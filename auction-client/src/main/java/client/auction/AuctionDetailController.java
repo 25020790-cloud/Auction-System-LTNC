@@ -185,6 +185,21 @@ public class AuctionDetailController {
             return;
         }
 
+        if (response.getType() == Response.Type.PUSH_AUCTION_DELETED) {
+            Platform.runLater(() -> {
+                String itemName = auction.getItem() == null
+                        ? auction.getAuctionId()
+                        : auction.getItem().getName();
+                handleBack();
+                Alert alert = new Alert(Alert.AlertType.INFORMATION);
+                alert.setTitle("Phiên đã bị xóa");
+                alert.setHeaderText(null);
+                alert.setContentText("Phiên đấu giá " + itemName + " đã bị người bán xóa.");
+                alert.showAndWait();
+            });
+            return;
+        }
+
         Platform.runLater(() -> {
             updateAuctionSnapshot(pushedAuction);
         });
