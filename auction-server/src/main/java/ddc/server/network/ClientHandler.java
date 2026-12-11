@@ -115,7 +115,8 @@ public class ClientHandler implements Runnable, AuctionObserver {
                         Response.Type.PUSH_BID_UPDATE));
             }
         } else if (auction.getStatus() == AuctionStatus.FINISHED
-                || auction.getStatus() == AuctionStatus.CANCELED) {
+                || auction.getStatus() == AuctionStatus.CANCELED
+                || auction.getStatus() == AuctionStatus.PAID) {
             sendResponse(new Response(true, "Auction closed", auction, Response.Type.PUSH_AUCTION_CLOSED));
         }
     }

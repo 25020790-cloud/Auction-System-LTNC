@@ -144,6 +144,11 @@ public class Auction extends AuctionSubject  implements Serializable {
     }
 
     public boolean setStatus(AuctionStatus newStatus) {
+        return setStatus(newStatus, true);
+    }
+
+    /** Changes status without publishing until the caller commits its persistence work. */
+    public boolean setStatus(AuctionStatus newStatus, boolean publishUpdate) {
         lock.lock();
         try {
             boolean allowed =
@@ -160,7 +165,9 @@ public class Auction extends AuctionSubject  implements Serializable {
                 if (newStatus == AuctionStatus.PAID) {
                     paymentSettled = true;
                 }
-                notifyObservers(this, null);
+                if (publishUpdate) {
+                    notifyObservers(this, null);
+                }
             }
             return allowed;
         } finally {

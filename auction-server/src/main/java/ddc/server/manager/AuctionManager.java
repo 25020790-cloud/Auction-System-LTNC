@@ -319,11 +319,12 @@ public class AuctionManager {
                 if (!auction.getBidHistory().isEmpty()) {
                     return settleFinishedAuction(auction);
                 }
-                if (!auction.setStatus(AuctionStatus.PAID)) {
+                if (!auction.setStatus(AuctionStatus.PAID, false)) {
                     return false;
                 }
                 try {
                     persistState();
+                    auction.notifyObservers(auction, null);
                     return true;
                 } catch (RuntimeException exception) {
                     auction.rollbackPaidStatus();
@@ -546,7 +547,7 @@ public class AuctionManager {
             }
             seller.addBalance(amount);
         }
-        if (!auction.setStatus(AuctionStatus.PAID)) {
+        if (!auction.setStatus(AuctionStatus.PAID, false)) {
             if (!alreadySettled) {
                 bidder.setBalance(bidderBalanceBefore);
                 seller.setBalance(sellerBalanceBefore);
@@ -556,6 +557,7 @@ public class AuctionManager {
 
         try {
             persistState();
+            auction.notifyObservers(auction, null);
             return true;
         } catch (RuntimeException exception) {
             auction.rollbackPaidStatus();
