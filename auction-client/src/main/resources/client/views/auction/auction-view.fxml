@@ -42,7 +42,16 @@
 
                 <Label text="Xin chào, Người dùng"
                        styleClass="user-label"/>
-
+                <VBox fx:id="balanceBox"
+                      alignment="CENTER"
+                      spacing="3"
+                      styleClass="balance-box">
+                    <Label text="SỐ DƯ TÀI KHOẢN"
+                           styleClass="balance-title"/>
+                    <Label fx:id="balanceLabel"
+                           text="0 VNĐ"
+                           styleClass="balance-value"/>
+                </VBox>
                 <Button text="Đăng xuất"
                         styleClass="logout-button"
                         onAction="#handleLogout"/>
@@ -98,13 +107,21 @@
                 </HBox>
 
                 <!--Tiêu đề khu vực danh sách-->
-                <HBox alignment="CENTER_LEFT">
+                <HBox alignment="CENTER_LEFT" spacing="15">
+
                     <Label text="Các phiên đấu giá"
                            styleClass="section-heading"/>
+
                     <Region HBox.hgrow="ALWAYS"/>
+
                     <Label fx:id="resultCount"
                            text="0 kết quả"
                            styleClass="result-count"/>
+
+                    <Button fx:id="createAuctionButton"
+                            text="+ TẠO PHIÊN ĐẤU GIÁ"
+                            styleClass="create-auction-button"
+                            onAction="#openCreateAuction"/>
                 </HBox>
 
                 <!--Khu vực hiển thị danh sách phiên đấu giá-->
