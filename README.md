@@ -191,3 +191,7 @@ Tài khoản mẫu chỉ được tạo khi các file dữ liệu chưa tồn t�
 | 3 | **Tân Nguyễn** | **Backend 3** *(Mạng Socket & Auto-Bidding)* | Thiết kế kiến trúc mạng TCP (`AuctionServer`, `ClientHandler`, giao thức `Request`/`Response`), cơ chế `AuctionObserver` broadcast thời gian thực, xử lý sự cố mạng và triển khai tính năng nâng cao **Auto-Bidding (`AutoBidEngine`)**. |
 | 4 | **Đan Dương** | **Database / Persistence** | Thiết kế `StorageManager` lưu trữ nhị phân bằng Atomic Write (`.tmp` $\to$ `.dat`), dữ liệu mẫu mặc định, sao lưu/phục hồi tự động từ `.bak`, Shutdown Hook và đảm bảo tương thích `Serializable` cho các mô hình mới. |
 | 5 | **Trần Khánh Văn** | **Frontend** *(JavaFX MVC)* | Xây dựng các màn hình JavaFX (`FXML`, `Controller`, `Client Service`) cho đăng nhập/đăng ký, danh sách và chi tiết phiên; tích hợp đặt giá, Auto-Bid, đăng xuất, quản lý phiên của Seller và tải ảnh sản phẩm. |
+
+## 6. Báo cáo dự án
+
+[Xem báo cáo dự án trên Google Drive](https://drive.google.com/file/d/1kcWwXk75CZXzx3jVGHz76gwDB7mDUnHc/view?usp=sharing)
