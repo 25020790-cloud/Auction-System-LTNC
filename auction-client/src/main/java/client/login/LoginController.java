@@ -209,7 +209,7 @@ public class LoginController {
             stage.sizeToScene();
             Platform.runLater(() -> stage.setMaximized(true));
 
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
 
             service.disconnect();
 
@@ -239,7 +239,7 @@ public class LoginController {
             stage.setTitle("Auction - Quản lý người dùng");
             stage.sizeToScene();
             Platform.runLater(() -> stage.setMaximized(true));
-        } catch (IOException exception) {
+        } catch (IOException | RuntimeException exception) {
             service.disconnect();
             loginButton.setDisable(false);
             showAlert(Alert.AlertType.ERROR, "Lỗi",

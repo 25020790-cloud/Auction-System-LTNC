@@ -23,6 +23,7 @@ class FrontendFxmlContractTest {
     private static final List<String> VIEW_RESOURCES = List.of(
             "/client/views/login/login-view.fxml",
             "/client/views/register/register-view.fxml",
+            "/client/views/admin/admin-view.fxml",
             "/client/views/auction/auction-view.fxml",
             "/client/views/auction/auction-detail-view.fxml",
             "/client/views/seller/seller-product-view.fxml");
