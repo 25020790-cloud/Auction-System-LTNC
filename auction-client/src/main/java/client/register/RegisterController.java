@@ -55,8 +55,7 @@ public class RegisterController {
         String confirmPassword = confirmPasswordField.getText();
 
         // Kiểm tra dữ liệu
-        if (username.isEmpty() || email.isEmpty()
-                || password.isEmpty() || confirmPassword.isEmpty()) {
+        if (username.isEmpty() || email.isEmpty() || password.isEmpty() || confirmPassword.isEmpty()) {
 
             showAlert(Alert.AlertType.WARNING,
                     "Vui lòng nhập đầy đủ thông tin.");
@@ -88,7 +87,7 @@ public class RegisterController {
         User user;
 
         if (bidderRadio.isSelected()) {
-            user = new Bidder(userId, username, password, email, 0);
+            user = new Bidder(userId, username, password, email, 10000000);
         } else {
             user = new Seller(userId, username, password, email);
         }

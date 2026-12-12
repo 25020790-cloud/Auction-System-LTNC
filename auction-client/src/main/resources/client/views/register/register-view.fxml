@@ -20,9 +20,6 @@
                   styleClass="register-left"
                   HBox.hgrow="ALWAYS">
 
-                <Label text="LUXURY AUCTIONS"
-                       styleClass="brand-subtitle"/>
-
                 <Region VBox.vgrow="ALWAYS"/>
 
                 <Label text="THAM GIA CỘNG ĐỒNG"
@@ -35,9 +32,6 @@
                        styleClass="welcome-description"/>
 
                 <Region VBox.vgrow="ALWAYS"/>
-
-                <Label text="AUREUS AUCTION SYSTEM"
-                       styleClass="copyright"/>
 
             </VBox>
 

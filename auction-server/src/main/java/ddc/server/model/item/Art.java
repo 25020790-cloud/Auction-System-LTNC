@@ -19,4 +19,12 @@ public class Art extends Item{
     public String getType(){
         return "ART";
     }
+
+    public String getArtist() {
+        return artist;
+    }
+
+    public int getYearCreated() {
+        return yearCreated;
+    }
 }

@@ -19,4 +19,12 @@ public class Vehicle extends Item {
     public String getInfo() {
         return String.format("VIN: %s, Mileage: %d km", vin, mileage);
     }
+
+    public String getVin() {
+        return vin;
+    }
+
+    public int getMileage() {
+        return mileage;
+    }
 }

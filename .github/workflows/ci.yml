@@ -1,4 +1,4 @@
-name: Java CI with Maven & Checkstyle
+name: Java CI with Maven, Checkstyle & JaCoCo
 
 on:
   push:
@@ -21,5 +21,5 @@ jobs:
           distribution: 'temurin'
           cache: 'maven'
 
-      - name: Run Unit Tests and Checkstyle
-        run: mvn clean test checkstyle:check
+      - name: Run Unit Tests, JaCoCo Coverage and Checkstyle
+        run: mvn clean verify checkstyle:check

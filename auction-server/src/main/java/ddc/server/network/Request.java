@@ -11,7 +11,12 @@ public class Request implements Serializable {
         REGISTER,
         GET_ALL_AUCTIONS,
         CREATE_AUCTION,
-        PLACE_BID
+        UPDATE_AUCTION,
+        DELETE_AUCTION,
+        PLACE_BID,
+        REGISTER_AUTO_BID,
+        GET_ALL_USERS,
+        SET_USER_ACTIVE
     }
 
     /** Payload used for a LOGIN request. */
@@ -53,6 +58,54 @@ public class Request implements Serializable {
 
         public double getAmount() {
             return amount;
+        }
+    }
+
+    /** Payload used to register an automatic bid after the connection has logged in. */
+    public static final class AutoBidSubmission implements Serializable {
+        private static final long serialVersionUID = 1L;
+
+        private final String auctionId;
+        private final double maxBid;
+        private final double increment;
+
+        public AutoBidSubmission(String auctionId, double maxBid, double increment) {
+            this.auctionId = auctionId;
+            this.maxBid = maxBid;
+            this.increment = increment;
+        }
+
+        public String getAuctionId() {
+            return auctionId;
+        }
+
+        public double getMaxBid() {
+            return maxBid;
+        }
+
+        public double getIncrement() {
+            return increment;
+        }
+    }
+
+    /** Payload used by an administrator to enable or disable a user account. */
+    public static final class UserStatusSubmission implements Serializable {
+        private static final long serialVersionUID = 1L;
+
+        private final String userId;
+        private final boolean active;
+
+        public UserStatusSubmission(String userId, boolean active) {
+            this.userId = userId;
+            this.active = active;
+        }
+
+        public String getUserId() {
+            return userId;
+        }
+
+        public boolean isActive() {
+            return active;
         }
     }
 

@@ -23,7 +23,7 @@
                 <Insets top="15" right="25" bottom="15" left="25"/>
             </padding>
 
-            <Button text="<- Quay lại"
+            <Button text="&lt;- Quay lại"
                     onAction="#handleBack"
                     styleClass="back-button"/>
 
@@ -98,7 +98,7 @@
                             <Label fx:id="sellerLabel"
                                    text="Tên người bán"
                                    styleClass="seller-name"/>
-
+                            </HBox>
                         </VBox>
                     </VBox>
 
@@ -253,7 +253,8 @@
                             <Separator/>
 
                             <!-- Khu vực đặt giá -->
-                            <VBox spacing="12"
+                            <VBox fx:id="biddingSection"
+                                  spacing="12"
                                   styleClass="bidding-section">
 
                                 <Label text="THAM GIA ĐẤU GIÁ"
@@ -298,10 +299,45 @@
                                        styleClass="section-title"/>
 
                                 <ListView fx:id="activeBidHistoryList"
-                                          prefHeight="200"
-                                          placeholder="Chưa có lượt trả giá nào"/>
-
+                                          prefHeight="200">
+                                    <placeholder>
+                                        <Label text="Chưa có lượt trả giá nào"/>
+                                    </placeholder>
+                                </ListView>
                             </VBox>
+
+                        </VBox>
+
+                        <VBox fx:id="autoBidSection"
+                              spacing="12"
+                              visible="false"
+                              managed="false"
+                              styleClass="bidding-section">
+
+                            <Label text="ĐẶT GIÁ TỰ ĐỘNG"
+                                   styleClass="section-title"/>
+
+                            <Label text="Đặt mức tối đa và bước tăng cho hệ thống tự đấu giá."
+                                   wrapText="true"
+                                   styleClass="secondary-text"/>
+
+                            <TextField fx:id="autoBidMaxAmountField"
+                                       promptText="Giá tối đa (VNĐ)"
+                                       styleClass="bid-input"/>
+
+                            <TextField fx:id="autoBidIncrementField"
+                                       promptText="Bước tăng mỗi lượt (VNĐ)"
+                                       styleClass="bid-input"/>
+
+                            <Label fx:id="autoBidMessageLabel"
+                                   wrapText="true"
+                                   styleClass="bid-message"/>
+
+                            <Button fx:id="autoBidButton"
+                                    text="ĐĂNG KÝ AUTO-BID"
+                                    onAction="#handleRegisterAutoBid"
+                                    maxWidth="Infinity"
+                                    styleClass="bid-button"/>
 
                         </VBox>
 
@@ -382,8 +418,11 @@
                                        styleClass="section-title"/>
 
                                 <ListView fx:id="endedBidHistoryList"
-                                          prefHeight="250"
-                                          placeholder="Không có lịch sử trả giá"/>
+                                          prefHeight="200">
+                                    <placeholder>
+                                        <Label text="Chưa có lịch sử trả giá"/>
+                                    </placeholder>
+                                </ListView>
                             </VBox>
                         </VBox>
                     </VBox>

@@ -12,6 +12,7 @@ import ddc.server.model.user.User;
 import ddc.server.network.ClientHandler;
 import ddc.server.network.Request;
 import ddc.server.network.Response;
+import ddc.server.network.UserView;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,6 +34,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -70,6 +72,28 @@ class AuctionManagerTest {
     }
 
     @Test
+    void testBidInLast29SecondsExtendsAuctionBy60Seconds() throws Exception {
+        String suffix = uniqueSuffix();
+        Bidder bidder = new Bidder("sniping-user-" + suffix, "sniping-bidder-" + suffix,
+                "password", "sniping-" + suffix + "@example.com", 1_000.0);
+        long endTime = System.currentTimeMillis() + 10_000;
+        Auction auction = new Auction("sniping-auction-" + suffix,
+                new Electronics("sniping-item-" + suffix, "Laptop", "Test item",
+                        100.0, "TestBrand", 12),
+                new Seller("sniping-seller-" + suffix, "sniping-seller-" + suffix,
+                        "password", "seller-" + suffix + "@example.com"),
+                System.currentTimeMillis() - 1_000, endTime);
+        assertTrue(auction.setStatus(AuctionStatus.RUNNING));
+        manager.addAuction(auction);
+
+        long bidTimestamp = endTime - 29_000;
+        manager.processBid(auction.getAuctionId(),
+                new Bid("sniping-bid-" + suffix, bidder, 150.0, bidTimestamp));
+
+        assertEquals(endTime + 60_000, auction.getEndTime());
+    }
+
+    @Test
     void testAuthenticateUser_WrongPassword() {
         String suffix = uniqueSuffix();
         User user = new Bidder("user-" + suffix, "bidder-" + suffix,
@@ -78,6 +102,18 @@ class AuctionManagerTest {
 
         assertThrows(AuthenticationException.class,
                 () -> manager.authenticateUser(user.getUserName(), "wrong-password"));
+    }
+
+    @Test
+    void testAuthenticateInactiveUser() {
+        String suffix = uniqueSuffix();
+        User user = new Bidder("inactive-user-" + suffix, "inactive-bidder-" + suffix,
+                "correct-password", "inactive-" + suffix + "@example.com", 1_000.0);
+        user.setActive(false);
+        manager.addUser(user);
+
+        assertThrows(AuthenticationException.class,
+                () -> manager.authenticateUser(user.getUserName(), "correct-password"));
     }
 
     @Test
@@ -91,19 +127,167 @@ class AuctionManagerTest {
                 new Seller("seller-start-" + suffix, "seller-start-" + suffix, "password", "seller@example.com"),
                 now + 100,
                 Long.MAX_VALUE);
+        Seller finishingSeller = new Seller(
+                "seller-finish-" + suffix,
+                "seller-finish-" + suffix,
+                "password",
+                "seller@example.com");
         Auction auctionThatFinishes = new Auction(
                 "finish-" + suffix,
                 new Electronics("item-finish-" + suffix, "Phone", "Test item", 100.0, "TestBrand", 12),
-                new Seller("seller-finish-" + suffix, "seller-finish-" + suffix, "password", "seller@example.com"),
+                finishingSeller,
                 now - 1_000,
-                now + 100);
+                now + 1_000);
+
+        // A successful auction is automatically paid; an expired auction without bids is canceled.
+        assertTrue(auctionThatFinishes.setStatus(AuctionStatus.RUNNING));
+        Bidder finishingBidder = new Bidder(
+                "finishing-bidder-" + suffix,
+                "finishing-bidder-" + suffix,
+                "password",
+                "finishing-bidder@example.com",
+                1_000.0);
+        auctionThatFinishes.setCurrentPrice(150.0);
+        auctionThatFinishes.setBidHistory(List.of(new Bid(
+                "finishing-bid-" + suffix,
+                finishingBidder,
+                150.0,
+                now)));
 
         manager.addAuction(auctionThatStarts);
         manager.addAuction(auctionThatFinishes);
         manager.startStatusChecker();
 
         awaitStatus(auctionThatStarts, AuctionStatus.RUNNING);
-        awaitStatus(auctionThatFinishes, AuctionStatus.FINISHED);
+        awaitStatus(auctionThatFinishes, AuctionStatus.PAID);
+        assertEquals(850.0, finishingBidder.getBalance());
+        assertEquals(100_000_150.0, finishingSeller.getBalance());
+    }
+
+    @Test
+    void testExpiredAuctionWithoutBidsIsCanceled() {
+        String suffix = uniqueSuffix();
+        long now = System.currentTimeMillis();
+        Auction auction = new Auction(
+                "no-bid-" + suffix,
+                new Electronics("no-bid-item-" + suffix, "Laptop", "Test item",
+                        100.0, "TestBrand", 12),
+                new Seller("no-bid-seller-" + suffix, "no-bid-seller-" + suffix,
+                        "password", "seller@example.com"),
+                now - 2_000,
+                now - 1_000);
+        manager.addAuction(auction);
+
+        manager.checkAuctionStatuses();
+
+        assertEquals(AuctionStatus.CANCELED, auction.getStatus());
+    }
+
+    @Test
+    void testConfirmPaymentAndCancelAuctionFollowFinalStateRules() {
+        String suffix = uniqueSuffix();
+        Auction paidAuction = new Auction(
+                "paid-" + suffix,
+                new Electronics("paid-item-" + suffix, "Laptop", "Test item",
+                        100.0, "TestBrand", 12),
+                new Seller("paid-seller-" + suffix, "paid-seller-" + suffix,
+                        "password", "seller@example.com"));
+        assertTrue(paidAuction.setStatus(AuctionStatus.RUNNING));
+        assertTrue(paidAuction.setStatus(AuctionStatus.FINISHED));
+        manager.addAuction(paidAuction);
+
+        assertTrue(manager.confirmPayment(paidAuction.getAuctionId()));
+        assertEquals(AuctionStatus.PAID, paidAuction.getStatus());
+        assertFalse(manager.cancelAuction(paidAuction.getAuctionId()));
+
+        Auction canceledAuction = new Auction(
+                "canceled-" + suffix,
+                new Electronics("canceled-item-" + suffix, "Phone", "Test item",
+                        100.0, "TestBrand", 12),
+                new Seller("canceled-seller-" + suffix, "canceled-seller-" + suffix,
+                        "password", "seller@example.com"));
+        assertTrue(canceledAuction.setStatus(AuctionStatus.RUNNING));
+        assertTrue(canceledAuction.setStatus(AuctionStatus.FINISHED));
+        manager.addAuction(canceledAuction);
+
+        assertTrue(manager.cancelAuction(canceledAuction.getAuctionId()));
+        assertEquals(AuctionStatus.CANCELED, canceledAuction.getStatus());
+        assertFalse(manager.confirmPayment(canceledAuction.getAuctionId()));
+    }
+
+    @Test
+    void testUpdateAndDeleteAreAllowedOnlyForOpenAuctionsWithoutBids() {
+        String suffix = uniqueSuffix();
+        Auction editableAuction = new Auction(
+                "editable-" + suffix,
+                new Electronics("editable-item-" + suffix, "Old laptop", "Test item",
+                        100.0, "TestBrand", 12),
+                new Seller("editable-seller-" + suffix, "editable-seller-" + suffix,
+                        "password", "seller@example.com"),
+                System.currentTimeMillis() + 60_000,
+                Long.MAX_VALUE);
+        manager.addAuction(editableAuction);
+
+        Auction replacementAuction = new Auction(
+                editableAuction.getAuctionId(),
+                new Electronics("replacement-item-" + suffix, "New laptop", "Updated item",
+                        200.0, "NewBrand", 24),
+                editableAuction.getSeller(),
+                editableAuction.getStartTime(),
+                editableAuction.getEndTime());
+        assertTrue(manager.updateAuction(replacementAuction));
+        assertEquals("New laptop", manager.getAuctionById(editableAuction.getAuctionId())
+                .getItem().getName());
+        assertTrue(manager.deleteAuction(editableAuction.getAuctionId()));
+        assertNull(manager.getAuctionById(editableAuction.getAuctionId()));
+
+        Auction runningAuction = new Auction(
+                "running-edit-" + suffix,
+                new Electronics("running-item-" + suffix, "Running laptop", "Test item",
+                        100.0, "TestBrand", 12),
+                new Seller("running-seller-" + suffix, "running-seller-" + suffix,
+                        "password", "seller@example.com"));
+        assertTrue(runningAuction.setStatus(AuctionStatus.RUNNING));
+        manager.addAuction(runningAuction);
+        assertThrows(IllegalStateException.class, () -> manager.updateAuction(runningAuction));
+        assertThrows(IllegalStateException.class, () -> manager.deleteAuction(runningAuction.getAuctionId()));
+
+        Auction auctionWithBid = new Auction(
+                "bid-edit-" + suffix,
+                new Electronics("bid-item-" + suffix, "Bid laptop", "Test item",
+                        100.0, "TestBrand", 12),
+                new Seller("bid-seller-" + suffix, "bid-seller-" + suffix,
+                        "password", "seller@example.com"));
+        auctionWithBid.setBidHistory(List.of(new Bid(
+                "existing-bid-" + suffix,
+                new Bidder("bidder-" + suffix, "bidder-" + suffix, "password",
+                        "bidder@example.com", 1_000.0),
+                150.0,
+                System.currentTimeMillis())));
+        manager.addAuction(auctionWithBid);
+        assertThrows(IllegalStateException.class, () -> manager.deleteAuction(auctionWithBid.getAuctionId()));
+    }
+
+    @Test
+    void testAddAuctionRejectsDuplicateId() {
+        String suffix = uniqueSuffix();
+        Auction firstAuction = new Auction(
+                "duplicate-" + suffix,
+                new Electronics("first-item-" + suffix, "First laptop", "Test item",
+                        100.0, "TestBrand", 12),
+                new Seller("first-seller-" + suffix, "first-seller-" + suffix,
+                        "password", "first@example.com"));
+        Auction duplicateAuction = new Auction(
+                firstAuction.getAuctionId(),
+                new Electronics("second-item-" + suffix, "Second laptop", "Test item",
+                        200.0, "TestBrand", 12),
+                new Seller("second-seller-" + suffix, "second-seller-" + suffix,
+                        "password", "second@example.com"));
+
+        manager.addAuction(firstAuction);
+
+        assertThrows(IllegalArgumentException.class, () -> manager.addAuction(duplicateAuction));
+        assertSame(firstAuction, manager.getAuctionById(firstAuction.getAuctionId()));
     }
 
     @Test
@@ -198,7 +382,8 @@ class AuctionManagerTest {
                             new Request(Request.Action.LOGIN,
                                     new Request.Credentials(bidder.getUserName(), "password")));
                     assertTrue(successfulLogin.isSuccess());
-                    assertInstanceOf(Bidder.class, successfulLogin.getData());
+                    UserView userView = assertInstanceOf(UserView.class, successfulLogin.getData());
+                    assertEquals(bidder.getUserName(), userView.getUserName());
 
                     Response auctionsResponse = sendRequest(output, input,
                             new Request(Request.Action.GET_ALL_AUCTIONS, null));

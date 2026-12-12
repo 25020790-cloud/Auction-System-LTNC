@@ -1,18 +1,30 @@
 package client.login;
 
+import client.admin.AdminController;
+import client.auction.AuctionListController;
 import client.service.AuthService;
+import client.service.AuctionClientService;
+
+import ddc.server.network.UserView;
+import ddc.server.network.Response;
+
+import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
+import javafx.scene.Parent;
+import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.scene.layout.StackPane;
 import javafx.scene.image.ImageView;
-import javafx.scene.Scene;
 import javafx.stage.Stage;
 import java.io.IOException;
+import java.util.prefs.Preferences;
 
 public class LoginController {
+    private static final String REMEMBERED_USERNAME_KEY = "remembered-username";
+
     @FXML
     private TextField emailField;
 
@@ -37,11 +49,15 @@ public class LoginController {
     @FXML
     private Button loginButton;
 
-    //Đối tượng xử lý xác thực
     private final AuthService authService = new AuthService();
 
     @FXML
     public void initialize() {
+        String rememberedUsername = loginPreferences().get(REMEMBERED_USERNAME_KEY, "");
+        if (!rememberedUsername.isBlank()) {
+            emailField.setText(rememberedUsername);
+            rememberCheckBox.setSelected(true);
+        }
         loginLeft.prefWidthProperty().bind(loginRoot.widthProperty().multiply(0.48));
         loginImage.fitWidthProperty().bind(loginRight.widthProperty().multiply(0.88));
         loginImage.fitHeightProperty().bind(loginRight.heightProperty().multiply(0.86));
@@ -52,66 +68,235 @@ public class LoginController {
         String username = emailField.getText();
         String password = passwordField.getText();
 
+        // Kiểm tra dữ liệu đầu vào
         String errorMessage = authService.validateLoginInput(username, password);
 
         if (errorMessage != null) {
-            Alert alert = new Alert(Alert.AlertType.WARNING);
-            alert.setTitle("Thông báo");
-            alert.setHeaderText(null);
-            alert.setContentText(errorMessage);
-            alert.showAndWait();
-
+            showAlert(
+                    Alert.AlertType.WARNING,
+                    "Thông báo",
+                    errorMessage
+            );
             return;
         }
 
-        //Lưu lựa chọn ghi nhớ đăng nhập
-        System.out.println("Username: " + username);
-        System.out.println("Password: " + password);
-        System.out.println("Ghi nhớ đăng nhập: " + rememberCheckBox.isSelected());
+        // Vô hiệu hóa nút trong khi đăng nhập
+        loginButton.setDisable(true);
+        boolean rememberUsername = rememberCheckBox.isSelected();
+        if (!rememberUsername) {
+            loginPreferences().remove(REMEMBERED_USERNAME_KEY);
+        }
 
-        Stage stage = (Stage) loginButton.getScene().getWindow();
+        // Xử lý giao tiếp mạng trên luồng nền
+        Thread loginThread = new Thread(() -> {
+
+            AuctionClientService service = new AuctionClientService();
+
+            try {
+
+                // Bước 1: Kết nối Server
+                service.connect();
+
+                // Bước 2: Gửi yêu cầu đăng nhập
+                Response response = service.login(username, password);
+
+                // Bước 3: Kiểm tra kết quả
+                if (response == null || !response.isSuccess()) {
+
+                    service.disconnect();
+
+                    String message = response == null
+                            ? "Không nhận được phản hồi từ Server."
+                            : response.getMessage();
+
+                    Platform.runLater(() -> {
+                        loginButton.setDisable(false);
+
+                        showAlert(
+                                Alert.AlertType.ERROR,
+                                "Đăng nhập thất bại",
+                                message
+                        );
+                    });
+
+                    return;
+                }
+
+                // Lấy thông tin User do Server trả về
+                if (!(response.getData() instanceof UserView)) {
+                    service.disconnect();
+
+                    Platform.runLater(() -> {
+                        loginButton.setDisable(false);
+
+                        showAlert(
+                                Alert.AlertType.ERROR,
+                                "Lỗi",
+                                "Dữ liệu người dùng từ Server không hợp lệ."
+                        );
+                    });
+
+                    return;
+                }
+
+                UserView authenticatedUser = (UserView) response.getData();
+                if (rememberUsername) {
+                    loginPreferences().put(REMEMBERED_USERNAME_KEY, username.trim());
+                } else {
+                    loginPreferences().remove(REMEMBERED_USERNAME_KEY);
+                }
+
+                // Mở màn hình chính trên JavaFX Thread
+                Platform.runLater(() ->
+                        openAuctionScreen(service, authenticatedUser)
+                );
+
+            } catch (Exception e) {
+
+                service.disconnect();
+
+                Platform.runLater(() -> {
+                    loginButton.setDisable(false);
+
+                    showAlert(
+                            Alert.AlertType.ERROR,
+                            "Lỗi kết nối",
+                            "Không thể đăng nhập: " + e.getMessage()
+                    );
+                });
+            }
+
+        }, "Login-Thread");
+
+        loginThread.setDaemon(true);
+        loginThread.start();
+    }
+
+    // Mở màn hình danh sách phiên đấu giá
+    private void openAuctionScreen(
+            AuctionClientService service,
+            UserView authenticatedUser) {
+
+        if ("Admin".equals(authenticatedUser.getRole())) {
+            openAdminScreen(service, authenticatedUser);
+            return;
+        }
 
         try {
-            // Tải giao diện đấu giá
-            FXMLLoader loader = new FXMLLoader(getClass().getResource("/client/views/auction/auction-view.fxml"));
 
-            Scene scene = new Scene(loader.load());
+            FXMLLoader loader = new FXMLLoader(
+                    getClass().getResource(
+                            "/client/views/auction/auction-view.fxml"
+                    )
+            );
 
-            // Chuyển sang màn hình đấu giá
+            Parent root = loader.load();
+
+            // Lấy Controller màn hình danh sách
+            AuctionListController controller =
+                    loader.getController();
+
+            // Truyền kết nối và User đã xác thực
+            controller.setSession(service, authenticatedUser);
+
+            Scene scene = new Scene(root);
+
+            Stage stage = (Stage) loginButton.getScene().getWindow();
+
+            stage.setMaximized(false);
             stage.setScene(scene);
             stage.setTitle("Auction System");
-            stage.setMaximized(true);
+            stage.sizeToScene();
+            Platform.runLater(() -> stage.setMaximized(true));
 
         } catch (IOException e) {
-            e.printStackTrace();
 
-            Alert alert = new Alert(Alert.AlertType.ERROR);
-            alert.setTitle("Lỗi");
-            alert.setHeaderText("Không thể mở màn hình đấu giá");
-            alert.setContentText(e.getMessage());
-            alert.showAndWait();
+            service.disconnect();
+
+            loginButton.setDisable(false);
+
+            showAlert(
+                    Alert.AlertType.ERROR,
+                    "Lỗi",
+                    "Không thể mở màn hình đấu giá: " + e.getMessage()
+            );
+        }
+    }
+
+    private void openAdminScreen(
+            AuctionClientService service,
+            UserView authenticatedUser) {
+        try {
+            FXMLLoader loader = new FXMLLoader(
+                    getClass().getResource("/client/views/admin/admin-view.fxml"));
+            Parent root = loader.load();
+            AdminController controller = loader.getController();
+            controller.setSession(service, authenticatedUser);
+
+            Stage stage = (Stage) loginButton.getScene().getWindow();
+            stage.setMaximized(false);
+            stage.setScene(new Scene(root));
+            stage.setTitle("Auction - Quản lý người dùng");
+            stage.sizeToScene();
+            Platform.runLater(() -> stage.setMaximized(true));
+        } catch (IOException exception) {
+            service.disconnect();
+            loginButton.setDisable(false);
+            showAlert(Alert.AlertType.ERROR, "Lỗi",
+                    "Không thể mở màn hình Admin: " + exception.getMessage());
         }
     }
 
     @FXML
     private void handleOpenRegister() {
+
         try {
-            FXMLLoader loader = new FXMLLoader(getClass().getResource("/client/views/register/register-view.fxml"));
+
+            FXMLLoader loader = new FXMLLoader(
+                    getClass().getResource("/client/views/register/register-view.fxml"
+                    )
+            );
 
             Scene scene = new Scene(loader.load());
 
             Stage stage = (Stage) loginButton.getScene().getWindow();
+
             stage.setScene(scene);
             stage.setTitle("Auction - Đăng ký");
 
         } catch (IOException e) {
-            e.printStackTrace();
 
-            Alert alert = new Alert(Alert.AlertType.ERROR);
-            alert.setTitle("Lỗi");
-            alert.setHeaderText("Không thể mở màn hình đăng ký");
-            alert.setContentText(e.getMessage());
-            alert.showAndWait();
+            showAlert(
+                    Alert.AlertType.ERROR,
+                    "Lỗi",
+                    "Không thể mở màn hình đăng ký: " + e.getMessage()
+            );
         }
+    }
+
+    @FXML
+    private void handleForgotPassword() {
+        showAlert(
+                Alert.AlertType.INFORMATION,
+                "Quên mật khẩu",
+                "Ứng dụng chưa có quy trình xác minh email để đặt lại mật khẩu. "
+                        + "Vui lòng liên hệ người quản lý hệ thống để được hỗ trợ."
+        );
+    }
+
+    private Preferences loginPreferences() {
+        return Preferences.userNodeForPackage(LoginController.class);
+    }
+
+    private void showAlert(
+            Alert.AlertType type,
+            String title,
+            String message) {
+
+        Alert alert = new Alert(type);
+        alert.setTitle(title);
+        alert.setHeaderText(null);
+        alert.setContentText(message);
+        alert.showAndWait();
     }
 }

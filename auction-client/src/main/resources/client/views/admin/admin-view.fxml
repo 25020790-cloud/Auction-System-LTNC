@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<BorderPane xmlns="http://javafx.com/javafx/21"
+            xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="client.admin.AdminController"
+            stylesheets="@../../style/auction-style.css">
+    <top>
+        <HBox alignment="CENTER_LEFT" spacing="20" styleClass="header">
+            <Label text="QUẢN LÝ NGƯỜI DÙNG"
+                   style="-fx-text-fill: white; -fx-font-size: 18px; -fx-font-weight: bold;"/>
+            <Region HBox.hgrow="ALWAYS"/>
+            <Label fx:id="administratorLabel" styleClass="user-label"/>
+            <Button text="Đăng xuất"
+                    styleClass="logout-button"
+                    onAction="#handleLogout"/>
+        </HBox>
+    </top>
+
+    <center>
+        <VBox spacing="18" styleClass="content-container">
+            <padding>
+                <Insets top="28" right="36" bottom="32" left="36"/>
+            </padding>
+            <HBox alignment="CENTER_LEFT" spacing="14">
+                <VBox spacing="5">
+                    <Label text="Tài khoản hệ thống" styleClass="page-title"/>
+                    <Label text="Xem trạng thái và khóa hoặc mở khóa tài khoản."
+                           styleClass="page-description"/>
+                </VBox>
+                <Region HBox.hgrow="ALWAYS"/>
+                <Button fx:id="refreshButton"
+                        text="Làm mới"
+                        styleClass="logout-button"
+                        onAction="#handleRefresh"/>
+            </HBox>
+
+            <TableView fx:id="userTable" VBox.vgrow="ALWAYS" prefHeight="480">
+                <columns>
+                    <TableColumn fx:id="userNameColumn" text="Tên đăng nhập" prefWidth="180"/>
+                    <TableColumn fx:id="emailColumn" text="Email" prefWidth="260"/>
+                    <TableColumn fx:id="roleColumn" text="Vai trò" prefWidth="130"/>
+                    <TableColumn fx:id="statusColumn" text="Trạng thái" prefWidth="160"/>
+                    <TableColumn fx:id="actionColumn" text="Thao tác" prefWidth="150"/>
+                </columns>
+                <placeholder>
+                    <Label text="Chưa có dữ liệu người dùng."/>
+                </placeholder>
+            </TableView>
+
+            <Label fx:id="messageLabel"
+                   text=""
+                   wrapText="true"
+                   styleClass="page-description"/>
+        </VBox>
+    </center>
+</BorderPane>

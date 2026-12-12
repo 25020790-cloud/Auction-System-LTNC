@@ -5,16 +5,25 @@ import ddc.server.manager.AuctionManager;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketException;
+import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class AuctionServer {
     private static final int PORT = 8888;
 
     private final ExecutorService clientExecutor = Executors.newCachedThreadPool();
     private final AuctionManager auctionManager;
+    private final List<ClientHandler> activeClients = new CopyOnWriteArrayList<>();
+    private final AtomicBoolean shutdownHookRegistered = new AtomicBoolean(false);
     private volatile boolean running;
+    private volatile ServerSocket serverSocket;
+    private Thread shutdownHookThread;
 
     public AuctionServer() {
         this(AuctionManager.getInstance());
@@ -25,18 +34,83 @@ public class AuctionServer {
     }
 
     public void start() throws IOException {
+        if (running) return;
         running = true;
-        try (ServerSocket serverSocket = new ServerSocket(PORT)) {
+        registerShutdownHook();
+
+        try (ServerSocket socket = new ServerSocket(PORT)) {
+            this.serverSocket = socket;
             System.out.println("Auction server is listening on port " + PORT);
             while (running) {
-                Socket clientSocket = serverSocket.accept();
-                clientExecutor.execute(new ClientHandler(clientSocket, auctionManager));
+                try {
+                    Socket clientSocket = socket.accept();
+                    ClientHandler handler = new ClientHandler(clientSocket, auctionManager, this);
+                    activeClients.add(handler);
+                    clientExecutor.execute(handler);
+                } catch (SocketException e) {
+                    if (!running) {
+                        break;
+                    }
+                    throw e;
+                }
             }
+        } catch (IOException exception) {
+            if (running) throw exception;
         } finally {
             running = false;
+            this.serverSocket = null;
+            clientExecutor.shutdown();
+            unregisterShutdownHookIfIdle();
+        }
+    }
+
+    /** Đăng ký Shutdown Hook để lưu toàn bộ dữ liệu RAM xuống đĩa trước khi tiến trình Server tắt. */
+    private void registerShutdownHook() {
+        if (shutdownHookRegistered.compareAndSet(false, true)) {
+            shutdownHookThread = new Thread(this::performGracefulShutdown, "auction-server-shutdown-hook");
+            Runtime.getRuntime().addShutdownHook(shutdownHookThread);
+        }
+    }
+
+    private void unregisterShutdownHookIfIdle() {
+        if (shutdownHookThread != null && shutdownHookRegistered.compareAndSet(true, false)) {
+            try {
+                Runtime.getRuntime().removeShutdownHook(shutdownHookThread);
+            } catch (IllegalStateException ignored) {
+                // JVM đang tắt nên hook đang thực thi
+            }
+        }
+    }
+
+    void performGracefulShutdown() {
+        System.out.println("[ShutdownHook] Đang dừng Server và lưu toàn bộ dữ liệu xuống ổ cứng...");
+        running = false;
+
+        ServerSocket currentSocket = this.serverSocket;
+        if (currentSocket != null && !currentSocket.isClosed()) {
+            try {
+                currentSocket.close();
+            } catch (IOException ignored) {
+            }
+        }
+
+        try {
+            auctionManager.stopStatusChecker();
+            auctionManager.persistState();
+            System.out.println("[ShutdownHook] Đã lưu an toàn dữ liệu users & auctions xuống đĩa.");
+        } catch (Exception e) {
+            System.err.println("[ShutdownHook] Lỗi khi lưu dữ liệu lúc tắt Server: " + e.getMessage());
+        } finally {
             clientExecutor.shutdown();
         }
     }
+
+    public void broadcast(Response pushEvent) {
+        if (pushEvent == null || pushEvent.getType() == Response.Type.REPLY) return;
+        for (ClientHandler client : activeClients) client.sendResponse(pushEvent);
+    }
+
+    void removeClient(ClientHandler client) { activeClients.remove(client); }
 
     public static void main(String[] args) throws IOException {
         new AuctionServer().start();
