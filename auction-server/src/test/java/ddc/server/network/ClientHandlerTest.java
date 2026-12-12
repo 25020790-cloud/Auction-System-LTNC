@@ -303,7 +303,7 @@ class ClientHandlerTest {
     }
 
     @Test
-    void testAuctionStartIsPushedToConnectedClient() throws Exception {
+    void testAuctionCreationAndStartArePushedToConnectedClient() throws Exception {
         ExecutorService executor = Executors.newSingleThreadExecutor();
         try (ServerSocket serverSocket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
             Future<?> handlerTask = executor.submit(() -> {
@@ -330,12 +330,18 @@ class ClientHandlerTest {
                             startTime,
                             startTime + 10_000L);
                     manager.addAuction(auction);
+                    Response createdPush = (Response) input.readObject();
+                    assertTrue(createdPush.isSuccess());
+                    assertEquals(Response.Type.PUSH_AUCTION_UPDATED, createdPush.getType());
+                    Auction createdAuction = assertInstanceOf(Auction.class, createdPush.getData());
+                    assertEquals(auction.getAuctionId(), createdAuction.getAuctionId());
+
                     auction.checkTimeAndUpdateStatus(startTime);
 
-                    Response push = (Response) input.readObject();
-                    assertTrue(push.isSuccess());
-                    assertEquals(Response.Type.PUSH_AUCTION_STATUS, push.getType());
-                    Auction pushedAuction = assertInstanceOf(Auction.class, push.getData());
+                    Response statusPush = (Response) input.readObject();
+                    assertTrue(statusPush.isSuccess());
+                    assertEquals(Response.Type.PUSH_AUCTION_STATUS, statusPush.getType());
+                    Auction pushedAuction = assertInstanceOf(Auction.class, statusPush.getData());
                     assertEquals(AuctionStatus.RUNNING, pushedAuction.getStatus());
                 }
             }

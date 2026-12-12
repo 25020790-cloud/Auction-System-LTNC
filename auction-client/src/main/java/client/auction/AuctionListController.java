@@ -30,6 +30,7 @@ import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
@@ -167,15 +168,20 @@ public class AuctionListController {
 
     private void updateAuction(Auction updatedAuction) {
         refreshWalletFromAuction(updatedAuction);
+        boolean found = false;
         for (int index = 0; index < auctionList.size(); index++) {
             Auction currentAuction = auctionList.get(index);
             if (currentAuction.getAuctionId().equals(updatedAuction.getAuctionId())) {
                 auctionList.set(index, updatedAuction);
-                updateStatistics();
-                applyFilters();
+                found = true;
                 break;
             }
         }
+        if (!found) {
+            auctionList.add(updatedAuction);
+        }
+        updateStatistics();
+        applyFilters();
     }
 
     private void refreshWalletFromAuction(Auction auction) {
@@ -450,25 +456,45 @@ public class AuctionListController {
         byte[] imageData = item == null ? null : item.getImageData();
         if (imageData != null && imageData.length > 0) {
             try {
-                Image image = new Image(new ByteArrayInputStream(imageData), 244, 120, true, true);
-                if (!image.isError() && image.getWidth() > 0 && image.getHeight() > 0) {
-                    ImageView imageView = new ImageView(image);
-                    imageView.setFitWidth(244);
-                    imageView.setFitHeight(120);
-                    imageView.setPreserveRatio(true);
-                    imageView.setSmooth(true);
-                    container.getChildren().add(imageView);
-                    return container;
-                }
+                ImageView imageView = new ImageView();
+                imageView.setFitWidth(244);
+                imageView.setFitHeight(120);
+                imageView.setPreserveRatio(true);
+                imageView.setSmooth(true);
+
+                Label placeholder = createImagePlaceholder();
+                container.getChildren().addAll(placeholder, imageView);
+                CompletableFuture.supplyAsync(() -> new Image(
+                                new ByteArrayInputStream(imageData), 244, 120, true, true))
+                        .whenComplete((image, failure) -> {
+                            if (failure != null) {
+                                System.err.println("Could not load auction image: "
+                                        + failure.getMessage());
+                                return;
+                            }
+                            if (image == null || image.isError()
+                                    || image.getWidth() <= 0 || image.getHeight() <= 0) {
+                                return;
+                            }
+                            Platform.runLater(() -> {
+                                imageView.setImage(image);
+                                placeholder.setVisible(false);
+                            });
+                        });
+                return container;
             } catch (RuntimeException ignored) {
                 // Fall through to the placeholder for legacy or unreadable image data.
             }
         }
 
+        container.getChildren().add(createImagePlaceholder());
+        return container;
+    }
+
+    private Label createImagePlaceholder() {
         Label placeholder = new Label("◇");
         placeholder.getStyleClass().add("product-icon");
-        container.getChildren().add(placeholder);
-        return container;
+        return placeholder;
     }
 
     private boolean isOwnedByCurrentSeller(Auction auction) {
