@@ -40,7 +40,6 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class MultiClientIntegrationTest {
 
-    private static final int SERVER_PORT = 8888;
     private static final double STARTING_PRICE = 100.0;
 
     @TempDir
@@ -50,6 +49,7 @@ class MultiClientIntegrationTest {
     private Path auctionsFile;
     private AuctionManager manager;
     private AuctionServer server;
+    private int serverPort;
     private ExecutorService serverExecutor;
     private Future<?> serverFuture;
 
@@ -407,7 +407,7 @@ class MultiClientIntegrationTest {
         constructor.setAccessible(true);
         manager = constructor.newInstance(storageManager);
 
-        server = new AuctionServer(manager);
+        server = new AuctionServer(manager, 0);
         serverExecutor = Executors.newSingleThreadExecutor();
         serverFuture = serverExecutor.submit(() -> {
             server.start();
@@ -450,17 +450,23 @@ class MultiClientIntegrationTest {
             if (serverFuture != null && serverFuture.isDone()) {
                 serverFuture.get();
             }
-            try (Socket probe = new Socket(InetAddress.getLoopbackAddress(), SERVER_PORT);
+            int port = server.getPort();
+            if (port == 0) {
+                Thread.sleep(50);
+                continue;
+            }
+            try (Socket probe = new Socket(InetAddress.getLoopbackAddress(), port);
                  ObjectOutputStream out = new ObjectOutputStream(probe.getOutputStream())) {
                 out.flush();
                 try (ObjectInputStream ignored = new ObjectInputStream(probe.getInputStream())) {
+                    serverPort = port;
                     return;
                 }
             } catch (IOException ignored) {
                 Thread.sleep(50);
             }
         }
-        throw new IllegalStateException("AuctionServer failed to bind port " + SERVER_PORT);
+        throw new IllegalStateException("AuctionServer failed to bind a port");
     }
 
     private void awaitAuctionRunning(String auctionId) throws InterruptedException {
@@ -491,14 +497,14 @@ class MultiClientIntegrationTest {
         }
     }
 
-    private static final class TestClient implements AutoCloseable {
+    private final class TestClient implements AutoCloseable {
         private final Socket socket;
         private final ObjectOutputStream output;
         private final ObjectInputStream input;
         private final List<Response> bufferedPushEvents = new ArrayList<>();
 
         private TestClient() throws IOException {
-            this.socket = new Socket(InetAddress.getLoopbackAddress(), SERVER_PORT);
+            this.socket = new Socket(InetAddress.getLoopbackAddress(), serverPort);
             this.socket.setSoTimeout(5_000);
             this.output = new ObjectOutputStream(socket.getOutputStream());
             this.output.flush();

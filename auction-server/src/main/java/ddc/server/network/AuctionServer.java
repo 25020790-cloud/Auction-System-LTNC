@@ -15,10 +15,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class AuctionServer {
-    private static final int PORT = 8888;
+    private static final int DEFAULT_PORT = 8888;
 
     private final ExecutorService clientExecutor = Executors.newCachedThreadPool();
     private final AuctionManager auctionManager;
+    private final int port;
     private final List<ClientHandler> activeClients = new CopyOnWriteArrayList<>();
     private final AtomicBoolean shutdownHookRegistered = new AtomicBoolean(false);
     private volatile boolean running;
@@ -26,11 +27,19 @@ public class AuctionServer {
     private Thread shutdownHookThread;
 
     public AuctionServer() {
-        this(AuctionManager.getInstance());
+        this(AuctionManager.getInstance(), DEFAULT_PORT);
     }
 
     public AuctionServer(AuctionManager auctionManager) {
+        this(auctionManager, DEFAULT_PORT);
+    }
+
+    public AuctionServer(AuctionManager auctionManager, int port) {
         this.auctionManager = Objects.requireNonNull(auctionManager, "auctionManager cannot be null");
+        if (port < 0 || port > 65_535) {
+            throw new IllegalArgumentException("Port must be between 0 and 65535");
+        }
+        this.port = port;
     }
 
     public void start() throws IOException {
@@ -38,9 +47,9 @@ public class AuctionServer {
         running = true;
         registerShutdownHook();
 
-        try (ServerSocket socket = new ServerSocket(PORT)) {
+        try (ServerSocket socket = new ServerSocket(port)) {
             this.serverSocket = socket;
-            System.out.println("Auction server is listening on port " + PORT);
+            System.out.println("Auction server is listening on port " + socket.getLocalPort());
             while (running) {
                 try {
                     Socket clientSocket = socket.accept();
@@ -54,6 +63,7 @@ public class AuctionServer {
                     throw e;
                 }
             }
+
         } catch (IOException exception) {
             if (running) throw exception;
         } finally {
@@ -62,6 +72,11 @@ public class AuctionServer {
             clientExecutor.shutdown();
             unregisterShutdownHookIfIdle();
         }
+    }
+
+    public int getPort() {
+        ServerSocket currentSocket = serverSocket;
+        return currentSocket == null ? port : currentSocket.getLocalPort();
     }
 
     /** Đăng ký Shutdown Hook để lưu toàn bộ dữ liệu RAM xuống đĩa trước khi tiến trình Server tắt. */

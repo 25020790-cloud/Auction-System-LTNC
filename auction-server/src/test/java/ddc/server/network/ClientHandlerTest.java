@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -16,6 +17,7 @@ import ddc.server.model.item.Electronics;
 import ddc.server.model.user.Admin;
 import ddc.server.model.user.Bidder;
 import ddc.server.model.user.Seller;
+import ddc.server.model.user.User;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.lang.reflect.Constructor;
@@ -40,10 +42,11 @@ class ClientHandlerTest {
     Path tempDir;
 
     private AuctionManager manager;
+    private StorageManager storageManager;
 
     @BeforeEach
     void setUp() throws Exception {
-        StorageManager storageManager = new StorageManager(
+        storageManager = new StorageManager(
                 tempDir.resolve("handler-users.dat").toString(),
                 tempDir.resolve("handler-auctions.dat").toString());
         Constructor<AuctionManager> constructor =
@@ -258,6 +261,90 @@ class ClientHandlerTest {
             assertEquals(0, ((Number) autoBidResp.getData()).intValue());
             assertEquals(1, manager.getAuctionById("auc-1").getAutoBidConfigs().size());
             assertEquals(1_250.0, manager.getAuctionById("auc-1").getCurrentPrice());
+        });
+    }
+
+    @Test
+    void testSellerCanUpdateAndDeleteOwnOpenAuctionThroughRequests() throws Exception {
+        Seller seller = new Seller("seller-edit", "seller_edit", "pass123", "seller-edit@test.com");
+        long startTime = System.currentTimeMillis() + 60_000L;
+        Auction auction = new Auction(
+                "editable-auction",
+                new Electronics("editable-item", "Old title", "Old description",
+                        1_000.0, "Apple", 12),
+                seller,
+                startTime,
+                startTime + 60_000L);
+        manager.addUser(seller);
+        manager.addAuction(auction);
+
+        runWithHandler((output, input) -> {
+            Response login = sendObject(output, input, new Request(
+                    Request.Action.LOGIN, new Request.Credentials("seller_edit", "pass123")));
+            assertTrue(login.isSuccess());
+
+            Auction editedAuction = new Auction(
+                    auction.getAuctionId(),
+                    new Electronics("editable-item", "Updated title", "Updated description",
+                            2_000.0, "Apple", 24),
+                    null,
+                    startTime + 60_000L,
+                    startTime + 120_000L);
+            Response update = sendObject(output, input,
+                    new Request(Request.Action.UPDATE_AUCTION, editedAuction));
+            assertTrue(update.isSuccess());
+            assertEquals("Updated title", manager.getAuctionById(auction.getAuctionId())
+                    .getItem().getName());
+
+            Response delete = sendObject(output, input,
+                    new Request(Request.Action.DELETE_AUCTION, auction.getAuctionId()));
+            assertTrue(delete.isSuccess());
+            assertNull(manager.getAuctionById(auction.getAuctionId()));
+        });
+    }
+
+    @Test
+    void testAdminLockAndUnlockPersistsAndControlsSellerLogin() throws Exception {
+        Admin admin = new Admin("admin-lock", "admin_lock", "pass123",
+                "admin-lock@test.com", "SUPER_ADMIN");
+        Seller seller = new Seller("seller-lock", "seller_lock", "pass123",
+                "seller-lock@test.com");
+        manager.addUser(admin);
+        manager.addUser(seller);
+
+        runWithHandler((output, input) -> {
+            Response adminLogin = sendObject(output, input, new Request(
+                    Request.Action.LOGIN, new Request.Credentials("admin_lock", "pass123")));
+            assertTrue(adminLogin.isSuccess());
+
+            Response lock = sendObject(output, input, new Request(
+                    Request.Action.SET_USER_ACTIVE,
+                    new Request.UserStatusSubmission(seller.getUserId(), false)));
+            assertTrue(lock.isSuccess());
+            ManagedUserView lockedUser = assertInstanceOf(ManagedUserView.class, lock.getData());
+            assertFalse(lockedUser.isActive());
+            assertFalse(storageManager.loadUsers().stream()
+                    .filter(user -> seller.getUserId().equals(user.getUserId()))
+                    .findFirst().orElseThrow().isActive());
+
+            Response blockedLogin = sendObject(output, input, new Request(
+                    Request.Action.LOGIN, new Request.Credentials("seller_lock", "pass123")));
+            assertFalse(blockedLogin.isSuccess());
+
+            Response reauthenticateAdmin = sendObject(output, input, new Request(
+                    Request.Action.LOGIN, new Request.Credentials("admin_lock", "pass123")));
+            assertTrue(reauthenticateAdmin.isSuccess());
+            Response unlock = sendObject(output, input, new Request(
+                    Request.Action.SET_USER_ACTIVE,
+                    new Request.UserStatusSubmission(seller.getUserId(), true)));
+            assertTrue(unlock.isSuccess());
+
+            Response allowedLogin = sendObject(output, input, new Request(
+                    Request.Action.LOGIN, new Request.Credentials("seller_lock", "pass123")));
+            assertTrue(allowedLogin.isSuccess());
+            assertTrue(storageManager.loadUsers().stream()
+                    .filter(user -> seller.getUserId().equals(user.getUserId()))
+                    .findFirst().orElseThrow().isActive());
         });
     }
 
