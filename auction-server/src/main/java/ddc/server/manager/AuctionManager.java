@@ -149,6 +149,7 @@ public class AuctionManager {
         }
 
         persistState();
+        auction.notifyObservers(auction, null);
     }
 
     /**

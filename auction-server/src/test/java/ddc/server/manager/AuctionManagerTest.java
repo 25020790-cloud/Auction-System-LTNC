@@ -26,6 +26,8 @@ import java.net.Socket;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -266,6 +268,31 @@ class AuctionManagerTest {
                 System.currentTimeMillis())));
         manager.addAuction(auctionWithBid);
         assertThrows(IllegalStateException.class, () -> manager.deleteAuction(auctionWithBid.getAuctionId()));
+    }
+
+    @Test
+    void testAddingAuctionNotifiesConnectedObservers() {
+        AtomicInteger notifications = new AtomicInteger();
+        AtomicReference<Auction> notifiedAuction = new AtomicReference<>();
+        manager.attachObserver((auction, bid) -> {
+            notifications.incrementAndGet();
+            notifiedAuction.set(auction);
+        });
+
+        Seller seller = new Seller("push-seller", "push-seller", "password",
+                "push-seller@example.com");
+        Auction auction = new Auction(
+                "push-auction",
+                new Electronics("push-item", "New auction", "Test item",
+                        100.0, "TestBrand", 12),
+                seller,
+                System.currentTimeMillis() + 60_000,
+                System.currentTimeMillis() + 120_000);
+
+        manager.addAuction(auction);
+
+        assertEquals(1, notifications.get());
+        assertSame(auction, notifiedAuction.get());
     }
 
     @Test
